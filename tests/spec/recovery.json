@@ -1,0 +1,704 @@
+{
+  "eligibility": [
+    {
+      "name": "reboot",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "10:1",
+      "identity": "core",
+      "expected": true
+    },
+    {
+      "name": "holder_loss",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "11:1",
+      "identity": "core",
+      "expected": true
+    },
+    {
+      "name": "unchanged",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "identity": "core",
+      "expected": false
+    },
+    {
+      "name": "attempt_not_retried",
+      "record": {
+        "terminal": "t1",
+        "status": "attempting",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "11:1",
+      "identity": "core",
+      "expected": false
+    },
+    {
+      "name": "closed_not_retried",
+      "record": {
+        "terminal": "t1",
+        "status": "closed",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "11:1",
+      "identity": "core",
+      "expected": false
+    },
+    {
+      "name": "different_core",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "11:1",
+      "identity": "other",
+      "expected": false
+    },
+    {
+      "name": "reused_terminal",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 101,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "11:1",
+      "identity": "core",
+      "expected": false
+    },
+    {
+      "name": "keep_off",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": false,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "11:1",
+      "identity": "core",
+      "expected": false
+    },
+    {
+      "name": "finished",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "finished",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "11:1",
+      "identity": "core",
+      "expected": false
+    }
+  ],
+  "monitor": [
+    {
+      "name": "first_missing",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": false,
+      "time": 100.0,
+      "status": "active",
+      "missing_since": 100.0
+    },
+    {
+      "name": "grace_elapsed",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "missing_since": 89.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": false,
+      "time": 100.0,
+      "status": "closed",
+      "missing_since": 89.0
+    },
+    {
+      "name": "grace_not_elapsed",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "missing_since": 95.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": false,
+      "time": 100.0,
+      "status": "active",
+      "missing_since": 95.0
+    },
+    {
+      "name": "reboot_preserve",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "missing_since": 1.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "new",
+      "root": "10:1",
+      "alive": false,
+      "time": 100.0,
+      "status": "active",
+      "missing_since": 1.0
+    },
+    {
+      "name": "root_replaced",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "missing_since": 1.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:2",
+      "alive": false,
+      "time": 100.0,
+      "status": "active",
+      "missing_since": 1.0
+    },
+    {
+      "name": "null_foreground",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "missing_since": 1.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": null
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": false,
+      "time": 100.0,
+      "status": "active",
+      "missing_since": 1.0
+    },
+    {
+      "name": "live_clear_missing",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "missing_since": 1.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": true,
+      "time": 100.0,
+      "status": "active",
+      "missing_since": null
+    },
+    {
+      "name": "attempt_promotes",
+      "record": {
+        "terminal": "t1",
+        "status": "attempting",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "attempt_at": 69.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": true,
+      "time": 100.0,
+      "status": "active",
+      "missing_since": null
+    },
+    {
+      "name": "attempt_still_pending",
+      "record": {
+        "terminal": "t1",
+        "status": "attempting",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2",
+        "attempt_at": 90.0
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": true,
+      "time": 100.0,
+      "status": "attempting",
+      "missing_since": null
+    },
+    {
+      "name": "keep_off",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": false,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": true,
+      "time": 100.0,
+      "status": "closed",
+      "missing_since": null
+    },
+    {
+      "name": "explicit_kill",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "finished",
+        "keep": true,
+        "created_ms": 100,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        },
+        "reason": "killed"
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": true,
+      "time": 100.0,
+      "status": "closed",
+      "missing_since": null
+    },
+    {
+      "name": "terminal_removed",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": null,
+      "boot": "old",
+      "root": "10:1",
+      "alive": false,
+      "time": 100.0,
+      "status": "closed",
+      "missing_since": null
+    },
+    {
+      "name": "terminal_replaced",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 101,
+        "pid": 10,
+        "foreground": {
+          "pid": 10,
+          "argv": [
+            "/bin/bash"
+          ]
+        }
+      },
+      "boot": "old",
+      "root": "10:1",
+      "alive": true,
+      "time": 100.0,
+      "status": "closed",
+      "missing_since": null
+    },
+    {
+      "name": "closed_unchanged",
+      "record": {
+        "terminal": "t1",
+        "status": "closed",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "old",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "terminal": null,
+      "boot": "old",
+      "root": "10:1",
+      "alive": false,
+      "time": 100.0,
+      "status": "closed",
+      "missing_since": null
+    }
+  ]
+}

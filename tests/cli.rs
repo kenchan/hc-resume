@@ -1,0 +1,168 @@
+use hc_resume::{read_json, store::Store};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    os::unix::{fs::PermissionsExt, net::UnixListener, process::ExitStatusExt},
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        Arc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+const BIN: &str = env!("CARGO_BIN_EXE_hc-resume");
+const SID: &str = "11111111-1111-1111-1111-111111111111";
+struct Fixture {
+    _dir: tempfile::TempDir,
+    cfg: std::path::PathBuf,
+    store: Store,
+    root: Arc<AtomicU32>,
+    done: Arc<AtomicBool>,
+    server: Option<thread::JoinHandle<()>>,
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::SeqCst);
+        if let Some(t) = self.server.take() {
+            t.join().unwrap();
+        }
+    }
+}
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let socket = base.join("core.sock");
+        let core = base.join("core");
+        fs::create_dir(&core).unwrap();
+        fs::write(core.join("core.json"), "{\"id\":\"test-core\"}").unwrap();
+        let sessions = base.join("sessions");
+        fs::create_dir(&sessions).unwrap();
+        let transcript = sessions.join(format!("{SID}.jsonl"));
+        fs::write(
+            &transcript,
+            json!({"type":"session_meta","payload":{"id":SID,"source":"cli"}}).to_string(),
+        )
+        .unwrap();
+        let agent = base.join("codex");
+        fs::write(&agent, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
+        let cfg = base.join("config.json");
+        fs::write(&cfg,json!({"socket":socket,"core_state":core,"codex":agent,"codex_home":base,"shell":["/bin/true"]}).to_string()).unwrap();
+        let store = Store {
+            dir: base.join("records"),
+        };
+        {
+            let _l = store.lock().unwrap();
+            store.save(&json!({"version":1,"terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"boot":"old-boot","root":"1:1","agent":"99999999:0"})).unwrap();
+        }
+        let listener = UnixListener::bind(socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let root = Arc::new(AtomicU32::new(0));
+        let done = Arc::new(AtomicBool::new(false));
+        let (p, d) = (root.clone(), done.clone());
+        let server = thread::spawn(move || {
+            while !d.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let mut line = String::new();
+                        BufReader::new(stream.try_clone().unwrap())
+                            .read_line(&mut line)
+                            .unwrap();
+                        let request: Value = serde_json::from_str(&line).unwrap();
+                        assert_eq!(request["method"], "terminal.get");
+                        let _ = writeln!(
+                            stream,
+                            "{}",
+                            json!({"jsonrpc":"2.0","id":1,"result":{"address":"t1","pid":p.load(Ordering::SeqCst),"created_ms":1,"keep":true,"state":"live"}})
+                        );
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10))
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            }
+        });
+        Self {
+            _dir: dir,
+            cfg,
+            store,
+            root,
+            done,
+            server: Some(server),
+        }
+    }
+    fn command(&self) -> Command {
+        let cfg = read_json(&self.cfg).unwrap();
+        let mut c = Command::new(BIN);
+        c.env("HC_RESUME_CONFIG", &self.cfg)
+            .env("HC_RESUME_STATE", &self.store.dir)
+            .env("HC_TERMINAL_ID", "t1")
+            .env("HC_TERMINAL_SOCKET", cfg["socket"].as_str().unwrap())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        c
+    }
+    fn spawn(&self) -> std::process::Child {
+        let c = self.command().arg("shell").spawn().unwrap();
+        self.root.store(c.id(), Ordering::SeqCst);
+        c
+    }
+}
+fn wait(mut check: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !check() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "condition timed out"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+#[test]
+fn shutdown_preserves_attempt_and_exits_by_signal() {
+    let f = Fixture::new();
+    let mut child = f.spawn();
+    wait(|| {
+        f.store
+            .read("t1")
+            .unwrap()
+            .is_some_and(|r| r["status"] == "attempting" && r["agent"] != "99999999:0")
+    });
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGTERM);
+    }
+    wait(|| child.try_wait().unwrap().is_some());
+    assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
+    assert_eq!(f.store.read("t1").unwrap().unwrap()["status"], "attempting");
+}
+#[test]
+fn failed_launch_is_claimed_once_and_falls_back_to_shell() {
+    let f = Fixture::new();
+    let mut cfg = read_json(&f.cfg).unwrap();
+    cfg["codex"] = json!("/does/not/exist");
+    fs::write(&f.cfg, cfg.to_string()).unwrap();
+    let mut child = f.spawn();
+    wait(|| child.try_wait().unwrap().is_some());
+    assert!(child.wait().unwrap().success());
+    let before = f.store.read("t1").unwrap().unwrap();
+    assert_eq!(before["status"], "attempting");
+    let mut child = f.spawn();
+    wait(|| child.try_wait().unwrap().is_some());
+    assert!(child.wait().unwrap().success());
+    assert_eq!(f.store.read("t1").unwrap().unwrap(), before);
+}
+#[test]
+fn invalid_hook_is_nonblocking_and_has_no_stdout() {
+    let temp = tempfile::tempdir().unwrap();
+    let out = Command::new(BIN)
+        .args(["hook", "--agent", "claude"])
+        .env("HC_RESUME_CONFIG", temp.path().join("missing"))
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty());
+}

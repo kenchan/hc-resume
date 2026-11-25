@@ -1,0 +1,58 @@
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      hc_binary_url:
+        description: HTTPS URL of a trusted Linux x86_64 hc binary (not an archive)
+        required: false
+        type: string
+      hc_sha256:
+        description: Expected SHA-256 for that hc binary
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: make check
+      - run: make release
+
+
+  integration:
+    if: github.event_name == 'workflow_dispatch' && inputs.hc_binary_url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch explicitly selected hc binary
+        env:
+          HC_BINARY_URL: ${{ inputs.hc_binary_url }}
+          HC_SHA256: ${{ inputs.hc_sha256 }}
+        run: |
+          [[ "$HC_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          curl --fail --location --proto '=https' --proto-redir '=https' "$HC_BINARY_URL" -o "$RUNNER_TEMP/hc"
+          printf '%s  %s\n' "$HC_SHA256" "$RUNNER_TEMP/hc" | sha256sum --check -
+          chmod +x "$RUNNER_TEMP/hc"
+          "$RUNNER_TEMP/hc" --version
+      - run: make integration
+        env:
+          HC_BIN: ${{ runner.temp }}/hc
