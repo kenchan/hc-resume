@@ -36,7 +36,6 @@ fn add_json(plan: &mut Plan, path: PathBuf, value: &Value) -> Result<()> {
     Ok(())
 }
 pub fn shell_quote(s: &str) -> String {
-    // Match Python shlex.quote so managed hooks keep the same command on migration.
     if !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b))
@@ -112,11 +111,10 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
             .or_insert(json!([]))
             .as_array_mut()
             .ok_or_else(|| anyhow!("SessionStart must be an array"))?;
-        let generated = format!(
+        let command = format!(
             "{} hook --agent {name}",
             shell_quote(&path_string(&launcher))
         );
-        // Keep a manifest-backed, already trusted compatibility hook on upgrade.
         let managed: Vec<&str> = old["hooks"]
             .as_array()
             .into_iter()
@@ -124,20 +122,6 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
             .filter(|e| e["path"].as_str() == path.to_str())
             .filter_map(|e| e["command"].as_str())
             .collect();
-        let present = |command: &str| {
-            groups.iter().any(|g| {
-                g["hooks"]
-                    .as_array()
-                    .is_some_and(|hs| hs.iter().any(|h| h["command"] == command))
-            })
-        };
-        let command = managed
-            .iter()
-            .copied()
-            .find(|c| *c != generated && present(c))
-            .or_else(|| managed.iter().copied().find(|c| present(c)))
-            .unwrap_or(&generated)
-            .to_owned();
         // Remove only known managed duplicates; retain unrelated handlers/groups.
         let mut seen = false;
         for group in groups.iter_mut() {
@@ -154,7 +138,7 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
                             true
                         }
                     } else {
-                        c != generated && !managed.contains(&c)
+                        !managed.contains(&c)
                     }
                 });
             }

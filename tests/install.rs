@@ -3,7 +3,7 @@ use hc_resume::{
     install::{self, Options},
     read_json,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 fn options(home: &Path) -> Options {
     Options {
@@ -115,7 +115,7 @@ fn custom_shell_and_edited_managed_shell_are_protected() {
     assert!(install::plan_uninstall(&o.state_root.join("hc-resume/install.json")).is_err());
 }
 #[test]
-fn shell_quoting_matches_shlex() {
+fn shell_quoting_keeps_plain_paths_and_escapes_quotes() {
     assert_eq!(
         install::shell_quote("/home/me/.local/bin/hc-resume"),
         "/home/me/.local/bin/hc-resume"
@@ -158,7 +158,7 @@ fn failed_install_does_not_publish_shell_and_uninstall_can_resume() {
 }
 
 #[test]
-fn reinstall_preserves_trusted_migration_hook_without_duplicates() {
+fn reinstall_replaces_stale_managed_hook_and_keeps_others() {
     let temp = tempfile::tempdir().unwrap();
     let o = options(temp.path());
     configure(&o);
@@ -168,16 +168,15 @@ fn reinstall_preserves_trusted_migration_hook_without_duplicates() {
     let mut doc = read_json(&path).unwrap();
     let mut manifest = read_json(&state.join("install.json")).unwrap();
     let generated = doc["hooks"]["SessionStart"][0]["hooks"][0]["command"].clone();
-    let trusted = "/usr/bin/python3 /legacy/hc_resume.py hook";
-    doc["hooks"]["SessionStart"][0]["hooks"][0]["command"] = json!(trusted);
-    // Also repair a duplicate produced by the previous installer.
-    doc["hooks"]["SessionStart"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+    let stale = "/old/bin/hc-resume hook --agent codex";
+    doc["hooks"]["SessionStart"][0]["hooks"][0]["command"] = json!(stale);
+    let groups = doc["hooks"]["SessionStart"].as_array_mut().unwrap();
+    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+    groups.push(json!({"hooks":[{"command":"other","type":"command"}]}));
     for entry in manifest["hooks"].as_array_mut().unwrap() {
         if entry["path"] == json!(path) {
-            entry["command"] = json!(trusted);
+            entry["command"] = json!(stale);
         }
     }
     fs::write(&path, doc.to_string()).unwrap();
@@ -185,11 +184,14 @@ fn reinstall_preserves_trusted_migration_hook_without_duplicates() {
     let plan = install::plan_install(&o).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
     let doc = read_json(&path).unwrap();
-    assert_eq!(doc["hooks"]["SessionStart"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        doc["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-        trusted
-    );
+    let commands: Vec<&Value> = doc["hooks"]["SessionStart"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["hooks"].as_array().unwrap())
+        .map(|h| &h["command"])
+        .collect();
+    assert_eq!(commands, [&generated, &json!("other")]);
     assert_eq!(install::plan_install(&o).unwrap(), plan);
 }
 

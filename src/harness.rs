@@ -1,4 +1,4 @@
-use crate::{string, text};
+use crate::text;
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::{
@@ -189,7 +189,7 @@ pub fn argv(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 pub fn record_harness(v: &Value) -> Result<Harness> {
-    Harness::parse(v["program"].as_str().unwrap_or("codex"))
+    Harness::parse(text(v, "program")?)
 }
 pub fn resolve_missing(path: &Path) -> Result<PathBuf> {
     if path.exists() {
@@ -206,12 +206,4 @@ pub fn resolve_missing(path: &Path) -> Result<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     Ok(resolve_missing(parent)?.join(name))
-}
-pub fn program_name(r: &Value) -> String {
-    let s = string(r, "program");
-    if s.is_empty() {
-        "codex".into()
-    } else {
-        s
-    }
 }

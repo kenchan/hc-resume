@@ -1,10 +1,7 @@
 use anyhow::{bail, Result};
 use clap::{Args, Parser, Subcommand};
 use hc_resume::{
-    config_path,
-    harness::{program_name, Harness},
-    home, install, read_json, runtime, state_path,
-    store::Store,
+    config_path, harness::Harness, home, install, read_json, runtime, state_path, store::Store,
     string,
 };
 use std::{
@@ -91,7 +88,7 @@ fn run(action: Action) -> Result<()> {
                     "{}\t{}\t{}\t{}\t{}",
                     string(&r, "terminal"),
                     string(&r, "status"),
-                    program_name(&r),
+                    string(&r, "program"),
                     string(&r, "session"),
                     string(&r, "cwd")
                 );

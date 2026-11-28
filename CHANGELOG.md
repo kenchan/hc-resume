@@ -19,6 +19,9 @@
   for the prompt hook.
 - Removed the frozen Python reference from the tests; the integration drivers
   now require the Rust binary (`HC_RESUME_BIN`).
+- Dropped compatibility with the unpublished Python prototype: records without
+  a `program` field are no longer resumed as Codex, and reinstalling always
+  writes the generated hook command instead of keeping an older managed one.
 - Codex passed a real reboot on Linux ARM64 after migrating from the monitor
   version. Real Claude Code verification is still pending.
 

@@ -91,7 +91,7 @@ version stops, disables and removes its old systemd units.
 
 The installer preserves unrelated JSON settings/hooks and backs up changed files.
 It refuses to replace an existing custom core shell automatically; see
-[custom shells and migrating from a local prototype](docs/installation.md).
+[custom shells and upgrades](docs/installation.md).
 
 ## Use
 

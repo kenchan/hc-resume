@@ -1,4 +1,4 @@
-# Installation and migration
+# Installation and upgrades
 
 Run the installer as your regular user. `--dry-run` only reports paths; it does
 not create backups or directories. No service is installed; `--enable` is still
@@ -60,17 +60,6 @@ write. Save the old shell argv, remove that setting yourself, and run the
 installer. Then set hc-resume's `shell` array to your saved argv. This is the
 normal shell that takes over after recovery; it must not point back to the
 recovery wrapper. Do not remove a script while core still references it.
-
-## Migrating from the local prototype
-
-The earlier prototype used absolute paths in a plain core shell setting and
-hook commands pointing directly at `hc_resume.py`. Stop its monitor, save its
-configuration, remove only those old hook entries and its core shell setting,
-then install the new version. Do not stop live agent terminals just to migrate.
-
-Existing recovery records are compatible: a missing `program` field means Codex.
-The new installer does not automatically adopt or remove old unmanaged hooks.
-Review hook trust after migration because the hook command changes.
 
 ## Core lifecycle and upgrades
 
