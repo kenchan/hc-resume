@@ -17,10 +17,11 @@ fake Unix-socket core.
 
 `tests/regression_test.py` has private-RPC regressions for nested harness
 ownership and bookkeeping errors while an agent is live, and real-shell
-regressions for the `init` snippet: only status 0 closes a record, a later
-success does not close a record kept after a signal, other prompt hooks running
+regressions for the `init` snippet: other prompt hooks running
 first cannot turn a signal into success, and a user-defined `codex` is never
-replaced. Another regression checks that registering the same conversation
+replaced. `tests/prompt_hook.rs` drives the same shells from `cargo test`
+(through `openpty`, without extra crates): only status 0 closes a record, and a
+later success does not close a record kept after a signal. Another regression checks that registering the same conversation
 after a failed recovery attempt makes the record active again. Two Rust installer regressions cover failed installation,
 interrupted uninstall, and replacing stale or duplicate managed hooks.
 

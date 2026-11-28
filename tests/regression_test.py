@@ -232,24 +232,6 @@ class PromptHook(unittest.TestCase):
             os.waitpid(pid, 0)
             os.close(fd)
 
-    def test_only_status_zero_closes_and_later_success_keeps_signal_exit(self):
-        found = [n for n in self.SHELLS if shutil.which(n)]
-        if not found:
-            self.skipTest('no supported shell installed')
-        for name in found:
-            with self.subTest(name), tempfile.TemporaryDirectory(prefix='hc-prompt-') as tmp:
-                base = Path(tmp)
-                (base / 'records').mkdir()
-                (base / 'agent.py').write_text(AGENT)
-                record = base / 'records/t1.json'
-                agent = f'python3 agent.py {record} {SID}'
-                self.run_shell(name, base, [f'{agent} 143', 'true'])
-                saved = json.loads(record.read_text())
-                self.assertEqual((saved['status'], saved.get('agent_exit')), ('active', 143))
-                (base / 'done').unlink()
-                self.run_shell(name, base, [f'{agent} 0'])
-                self.assertEqual(json.loads(record.read_text())['status'], 'closed')
-
     def test_other_prompt_hooks_cannot_turn_a_signal_into_success(self):
         found = [n for n in self.SHELLS if shutil.which(n)]
         if not found:
