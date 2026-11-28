@@ -52,11 +52,13 @@ fn compile(source: &str, out: &Path) {
         .success());
 }
 
+/// `{}` for a missing file; anything unreadable or malformed fails the test.
 fn read_json(path: &Path) -> Value {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(json!({}))
+    match fs::read_to_string(path) {
+        Ok(s) => serde_json::from_str(&s).unwrap(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => panic!("{}: {e}", path.display()),
+    }
 }
 
 fn events(base: &Path) -> Vec<Value> {
@@ -498,7 +500,10 @@ fn claude_hooks_record_and_recover_exact_sessions() {
                 (&json!("claude"), &json!("active"))
             );
         } else {
-            assert_eq!(rec, json!({}), "{name} must not be recorded");
+            assert!(
+                !base.join(format!("records/{address}.json")).exists(),
+                "{name} must not be recorded: {rec}"
+            );
         }
     }
 
