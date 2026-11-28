@@ -10,9 +10,8 @@ skipped). No hc, credentials or agent installation is needed. After dependency d
 
 `tests/spec/recovery.json` holds 9 `eligibility` cases (may a recreated
 terminal resume its record) and 8 `settle` cases (does a prompt close a
-record). Production Rust tests cover transcripts, interactive argv, legacy records,
-private atomic storage, installer preservation/idempotence/uninstall, retiring
-version 2 units, shutdown signals, failed launch claims, failed resumed agents,
+record). Production Rust tests cover transcripts, interactive argv, records without a harness,
+private atomic storage, installer preservation/idempotence/uninstall, shutdown signals, failed launch claims, failed resumed agents,
 settling through the real binary, and shell fallback. CLI tests use a private
 fake Unix-socket core.
 
@@ -23,7 +22,7 @@ success does not close a record kept after a signal, other prompt hooks running
 first cannot turn a signal into success, and a user-defined `codex` is never
 replaced. Another regression checks that registering the same conversation
 after a failed recovery attempt makes the record active again. Two Rust installer regressions cover failed installation,
-interrupted uninstall, and migration-hook deduplication.
+interrupted uninstall, and replacing stale or duplicate managed hooks.
 
 Before 0.2.0, a frozen Python prototype under `tests/reference/` served as a
 migration oracle; it was removed once the runtime diverged from it (see the git
@@ -38,7 +37,7 @@ binary path to test a release build; the drivers require it. They also need
 `/usr/bin/python3`, `/usr/bin/node`, and `cc`.
 
 - `integration_test.py`: exact Codex/Claude resume argv after core stop/start,
-  legacy records, stable terminal identity, Ctrl+C handling, normal exit, no repeat.
+  stable terminal identity, Ctrl+C handling, normal exit, no repeat.
 - `claude_hook_integration_test.py`: actual hook subprocess/stdin JSON, native/npm
   ancestry, simultaneous sessions, pending transcripts, nested/print/non-kept
   exclusions, session switching and recovery-wrapper hooks.
@@ -73,7 +72,7 @@ migrating from the monitor version
 ([#3](https://github.com/kenchan/hc-resume/issues/3)): a running Codex resumed
 its exact conversation in the same terminal, a conversation ended with `/exit`
 was not resumed, and `/exit` in the resumed conversation closed its record.
-Real Claude Code and the in-place upgrade path are still unverified. Fixture
+Real Claude Code is still unverified. Fixture
 tests establish the interface contract, not upstream authentication or
 real-agent compatibility.
 

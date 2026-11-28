@@ -10,7 +10,7 @@ changes. The runtime and installer are Rust; support is currently Linux only.
 - `src/shell_init.rs`: the fish/zsh/bash prompt hook printed by `hc-resume init`.
 - `src/harness.rs`: Codex/Claude recognition, transcripts and resume arguments.
 - `src/store.rs`: private records, locking and durable writes.
-- `src/install.rs`, `src/main.rs`: installation, CLI and retiring units of older installs.
+- `src/install.rs`, `src/main.rs`: installation and CLI.
 - `tests/spec/recovery.json`: data-driven recovery eligibility and settle cases.
 
 Read the relevant code and tests before changing behavior. Keep harness-specific

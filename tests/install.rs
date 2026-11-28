@@ -3,7 +3,7 @@ use hc_resume::{
     install::{self, Options},
     read_json,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 fn options(home: &Path) -> Options {
     Options {
@@ -83,7 +83,6 @@ fn install_is_private_idempotent_and_preserves_settings() {
         "existing-hook"
     );
     assert!(!removed.contains(&state));
-    assert!(!o.config_root.join("systemd").exists());
 }
 #[test]
 fn dry_run_creates_nothing() {
@@ -115,7 +114,7 @@ fn custom_shell_and_edited_managed_shell_are_protected() {
     assert!(install::plan_uninstall(&o.state_root.join("hc-resume/install.json")).is_err());
 }
 #[test]
-fn shell_quoting_matches_shlex() {
+fn shell_quoting_keeps_plain_paths_and_escapes_quotes() {
     assert_eq!(
         install::shell_quote("/home/me/.local/bin/hc-resume"),
         "/home/me/.local/bin/hc-resume"
@@ -158,7 +157,7 @@ fn failed_install_does_not_publish_shell_and_uninstall_can_resume() {
 }
 
 #[test]
-fn reinstall_preserves_trusted_migration_hook_without_duplicates() {
+fn reinstall_replaces_stale_managed_hook_and_keeps_others() {
     let temp = tempfile::tempdir().unwrap();
     let o = options(temp.path());
     configure(&o);
@@ -168,75 +167,38 @@ fn reinstall_preserves_trusted_migration_hook_without_duplicates() {
     let mut doc = read_json(&path).unwrap();
     let mut manifest = read_json(&state.join("install.json")).unwrap();
     let generated = doc["hooks"]["SessionStart"][0]["hooks"][0]["command"].clone();
-    let trusted = "/usr/bin/python3 /legacy/hc_resume.py hook";
-    doc["hooks"]["SessionStart"][0]["hooks"][0]["command"] = json!(trusted);
-    // Also repair a duplicate produced by the previous installer.
+    let stale = "/old/bin/hc-resume hook --agent codex";
+    doc["hooks"]["SessionStart"][0]["hooks"][0]["command"] = json!(stale);
     doc["hooks"]["SessionStart"]
         .as_array_mut()
         .unwrap()
-        .push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+        .push(json!({"hooks":[{"command":"other","type":"command"}]}));
     for entry in manifest["hooks"].as_array_mut().unwrap() {
         if entry["path"] == json!(path) {
-            entry["command"] = json!(trusted);
+            entry["command"] = json!(stale);
         }
     }
     fs::write(&path, doc.to_string()).unwrap();
     fs::write(state.join("install.json"), manifest.to_string()).unwrap();
-    let plan = install::plan_install(&o).unwrap();
-    install::apply_plan(&plan, &state, false).unwrap();
-    let doc = read_json(&path).unwrap();
-    assert_eq!(doc["hooks"]["SessionStart"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        doc["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-        trusted
-    );
-    assert_eq!(install::plan_install(&o).unwrap(), plan);
-}
+    let commands = |path: &std::path::Path| -> Vec<Value> {
+        read_json(path).unwrap()["hooks"]["SessionStart"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["hooks"].as_array().unwrap().clone())
+            .map(|h| h["command"].clone())
+            .collect()
+    };
+    install::apply_plan(&install::plan_install(&o).unwrap(), &state, false).unwrap();
+    assert_eq!(commands(&path), [json!("other"), generated.clone()]);
 
-#[test]
-fn upgrade_retires_units_from_a_version_2_install() {
-    let temp = tempfile::tempdir().unwrap();
-    let o = options(temp.path());
-    configure(&o);
-    let state = o.state_root.join("hc-resume");
-    let units = o.config_root.join("systemd/user");
-    fs::create_dir_all(&units).unwrap();
-    let unit_paths = ["hc-resume.service", "hc-resume-core.service"].map(|n| units.join(n));
-    for p in &unit_paths {
-        fs::write(p, "[Unit]\n").unwrap();
-    }
-    fs::create_dir_all(&state).unwrap();
-    let manifest = state.join("install.json");
-    fs::write(
-        &manifest,
-        json!({"version":2,"core_config":o.config_root.join("herdr-core/config.toml"),"shell_block":"","hooks":[],"launcher":o.home.join(".local/bin/hc-resume"),"units":unit_paths}).to_string(),
-    )
-    .unwrap();
-    let mut calls = Vec::new();
-    install::retire_units(&manifest, true, |a| {
-        calls.push(a.join(" "));
-        Ok(())
-    })
-    .unwrap();
-    assert!(calls.is_empty() && unit_paths.iter().all(|p| p.exists()));
-    install::retire_units(&manifest, false, |a| {
-        calls.push(a.join(" "));
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(
-        calls,
-        [
-            "disable --now hc-resume.service hc-resume-core.service",
-            "daemon-reload"
-        ]
-    );
-    assert!(unit_paths.iter().all(|p| !p.exists()));
+    let mut doc = read_json(&path).unwrap();
+    let groups = doc["hooks"]["SessionStart"].as_array_mut().unwrap();
+    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+    fs::write(&path, doc.to_string()).unwrap();
     let plan = install::plan_install(&o).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
-    let written = read_json(&manifest).unwrap();
-    assert_eq!(written["version"], 3);
-    assert!(written.get("units").is_none());
-    let launcher = fs::read_to_string(o.home.join(".local/bin/hc-resume")).unwrap();
-    assert!(launcher.contains("export HC_RESUME_LAUNCHER="));
+    assert_eq!(commands(&path), [json!("other"), generated.clone()]);
+    assert_eq!(install::plan_install(&o).unwrap(), plan);
 }

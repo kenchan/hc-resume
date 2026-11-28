@@ -86,12 +86,12 @@ specific hook through `/hooks`. The installer never changes hook trust.
 Start a new session after enabling its hook.
 
 hc starts its core on demand (over SSH via `hc connect`) and manages logout
-lingering itself; hc-resume installs no service. Reinstalling over a previous
-version stops, disables and removes its old systemd units.
+lingering itself; hc-resume installs no service. To upgrade from 0.1.0, run its
+`hc-resume uninstall` first, then install this version.
 
 The installer preserves unrelated JSON settings/hooks and backs up changed files.
 It refuses to replace an existing custom core shell automatically; see
-[custom shells and migrating from a local prototype](docs/installation.md).
+[custom shells](docs/installation.md).
 
 ## Use
 
@@ -168,7 +168,7 @@ hc-resume uninstall
 
 Remove the `hc-resume init` line from your shell configuration first.
 Uninstall removes only managed hooks, the managed core shell setting, launcher,
-binary and any units left by older versions. Keeps recovery records and backups.
+and binary. Keeps recovery records and backups.
 It does not kill existing core terminals. See [installation details](docs/installation.md).
 
 ## License

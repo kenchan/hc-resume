@@ -114,9 +114,10 @@ fn harness_detection_and_exact_resume() {
     }
     let cfg = json!({"codex":"/bin/codex","claude":"/bin/claude"});
     assert_eq!(
-        record_harness(&json!({"session":SID})).unwrap(),
+        record_harness(&json!({"program":"codex","session":SID})).unwrap(),
         Harness::Codex
     );
+    assert!(record_harness(&json!({"session":SID})).is_err());
     assert_eq!(
         Harness::Codex.resume(&cfg, SID).unwrap(),
         vec!["/bin/codex", "--no-daemon", "resume", SID]

@@ -26,11 +26,9 @@ eval "$(hc-resume init zsh)"          # ~/.zshrc
 eval "$(hc-resume init bash)"         # ~/.bashrc
 ```
 
-Upgrading from 0.1.0: run the new installer as your normal user. It stops,
-disables and removes the old `hc-resume.service` and `hc-resume-core.service`
-before changing anything else. Existing records stay valid. Without the init
-line, records are never closed automatically, so recovery may resume
-conversations you ended yourself.
+Upgrading from 0.1.0: run `hc-resume uninstall` with 0.1.0 first, then install
+this version. Without the init line, records are never closed automatically, so
+recovery may resume conversations you ended yourself.
 
 This is alpha software. Codex CLI 0.172.0 passed a real reboot on Linux ARM64
 with hc 0.1.18. Real-hc integration passes with hc 0.1.22 on x86_64 (CI) and

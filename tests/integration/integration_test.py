@@ -102,14 +102,11 @@ def main(program='codex'):
             hc('run', '--bg', '--keep', '--name', 'recovery-test')
             t = json.loads(hc('get', 'recovery-test'))
             wait_for(lambda: (json.loads(hc('get', t['address'])).get('foreground') or {}).get('name') == 'bash')
-            record = {'version': 1, 'terminal': t['address'], 'status': 'active',
+            record = {'version': 2, 'program': program, 'terminal': t['address'], 'status': 'active',
                       'core_id': json.loads((core_state / 'core.json').read_text())['id'],
                       'created_ms': t['created_ms'], 'boot': boot_id(),
                       'root': fingerprint(t['pid']), 'agent': '99999999:0',
                       'session': sid, 'cwd': str(base), 'transcript': str(transcript)}
-            # Leave Codex records in legacy format to test backward compatibility.
-            if program == 'claude':
-                record['program'] = program
             write_record(state, record)
             hc('server', 'stop')
             time.sleep(0.5)

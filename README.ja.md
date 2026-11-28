@@ -38,11 +38,11 @@ hcの中ではCodexを共有daemonなしで動かす必要があります。自�
 
 バイナリは `~/.local/lib/hc-resume/` にコピーされます。導入後はチェックアウトに
 依存しません。`--codex`、`--claude` で実行ファイルの絶対パスを指定できます。
-既存の独自shell設定は自動上書きしません。[移行手順](docs/installation.md)を参照してください。
+既存の独自shell設定は自動上書きしません。[インストール手順](docs/installation.md)を参照してください。
 
 導入したフックをエージェント側で確認してください。フックの信頼設定は変更しません。
 hcはcoreを必要なときに起動し（SSHでは `hc connect`）、lingerも自分で扱います。
-旧版のsystemdユニットは、再インストール時に停止・無効化・削除します。
+0.1.0から上げる場合は、先に0.1.0の `hc-resume uninstall` を実行してから入れ直してください。
 
 ```sh
 hc run --keep            # シェルで codex や claude を起動
@@ -76,7 +76,7 @@ Rust版は実hcを使ったCodex／Claudeの復元、Ctrl+C、通常終了、Cla
 - 元の起動フラグは引き継がず、エージェントの現在の設定を使います。
 
 削除は、先にシェル設定から `hc-resume init` の行を外してから、`hc-resume uninstall --dry-run` で確認し、
-`hc-resume uninstall` で実行します。管理対象の設定・バイナリ・旧版のユニットを削除し、記録とバックアップは残します。
+`hc-resume uninstall` で実行します。管理対象の設定・バイナリを削除し、記録とバックアップは残します。
 
 詳細は[英語README](README.md)、[テスト手順](docs/testing.md)を参照してください。
 ライセンスはMITです。

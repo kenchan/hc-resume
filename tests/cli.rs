@@ -56,7 +56,7 @@ impl Fixture {
         };
         {
             let _l = store.lock().unwrap();
-            store.save(&json!({"version":1,"terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"boot":"old-boot","root":"1:1","agent":"99999999:0"})).unwrap();
+            store.save(&json!({"version":2,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"boot":"old-boot","root":"1:1","agent":"99999999:0"})).unwrap();
         }
         let listener = UnixListener::bind(socket).unwrap();
         listener.set_nonblocking(true).unwrap();
