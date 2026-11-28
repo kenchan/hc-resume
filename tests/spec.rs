@@ -1,6 +1,6 @@
 use hc_resume::{
     harness::{record_harness, Harness},
-    runtime::{fingerprint, is_ancestor, reconcile_record, recovery_eligible},
+    runtime::{fingerprint, is_ancestor, recovery_eligible, settle_record},
     store::Store,
 };
 use serde_json::{json, Value};
@@ -27,29 +27,26 @@ fn shared_eligibility_spec() {
         );
     }
 }
+// The "monitor" cases describe the retired polling monitor and are executed
+// only by the frozen Python reference; Rust runs the prompt-hook cases.
 #[test]
-fn shared_monitor_spec() {
+fn settle_spec() {
     let cases: Value = serde_json::from_str(include_str!("spec/recovery.json")).unwrap();
-    for c in cases["monitor"].as_array().unwrap() {
+    for c in cases["settle"].as_array().unwrap() {
         let mut r = c["record"].clone();
-        if reconcile_record(
+        if settle_record(
             &mut r,
-            if c["terminal"].is_null() {
-                None
-            } else {
-                Some(&c["terminal"])
-            },
             c["boot"].as_str().unwrap(),
             c["root"].as_str(),
             c["alive"].as_bool().unwrap(),
-            c["time"].as_f64().unwrap(),
+            c["exit_status"].as_i64().unwrap() as i32,
         )
         .is_some()
         {
             r["status"] = json!("closed");
         }
         assert_eq!(r["status"], c["status"], "{}", c["name"]);
-        assert_eq!(r["missing_since"], c["missing_since"], "{}", c["name"]);
+        assert_eq!(r["agent_exit"], c["agent_exit"], "{}", c["name"]);
     }
 }
 #[test]

@@ -6,10 +6,11 @@ changes. The runtime and installer are Rust; support is currently Linux only.
 
 ## Code and behavior
 
-- `src/runtime.rs`: process ownership, hooks, monitoring, recovery and signals.
+- `src/runtime.rs`: process ownership, hooks, settling, recovery and signals.
+- `src/shell_init.rs`: the fish/zsh/bash prompt hook printed by `hc-resume init`.
 - `src/harness.rs`: Codex/Claude recognition, transcripts and resume arguments.
 - `src/store.rs`: private records, locking and durable writes.
-- `src/install.rs`, `src/main.rs`: installation, CLI and service lifecycle.
+- `src/install.rs`, `src/main.rs`: installation, CLI and retiring units of older installs.
 - `tests/spec/recovery.json`: behavior cases shared by Rust and the frozen Python
   reference in `tests/reference/`.
 
@@ -26,8 +27,12 @@ a Rust regression pass; document intentional behavior changes separately.
 - A nested harness must not replace its parent's recovery record. Legitimate
   conversation switches within the owning agent must continue to work.
 - Claim an attempt durably before launching. Do not introduce unbounded retries.
-- Serialize monitoring snapshots with record registration. Preserve recovery
-  records during shutdown, including signals received while probes/locks wait.
+- Close a record only on evidence of a deliberate exit: exit status 0 seen by
+  the prompt hook or by the recovery wrapper. Decide once per agent exit; a
+  later successful command must not close a record kept after another status.
+  Nothing runs in the background, so do not reintroduce shutdown detection.
+- Preserve recovery records during shutdown, including signals received while
+  locks wait. Never replace a user-defined `codex` function or alias.
 - After spawning an agent, keep supervising it despite bookkeeping failures.
   Never open a fallback shell while abandoning a live child.
 - Preserve unrelated settings and trusted hooks. Installation must not publish

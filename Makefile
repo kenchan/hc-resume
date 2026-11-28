@@ -13,6 +13,7 @@ integration:
 	$(CARGO) build --locked
 	HC_RESUME_BIN="$(HC_RESUME_BIN)" $(PYTHON) tests/integration/integration_test.py
 	HC_RESUME_BIN="$(HC_RESUME_BIN)" $(PYTHON) tests/integration/claude_hook_integration_test.py
+	HC_RESUME_BIN="$(HC_RESUME_BIN)" $(PYTHON) tests/integration/prompt_hook_integration_test.py
 
 check: test reference-test
 	HC_RESUME_BIN="$(HC_RESUME_BIN)" $(PYTHON) tests/regression_test.py

@@ -4,6 +4,7 @@ compile_error!("hc-resume currently supports Linux only");
 pub mod harness;
 pub mod install;
 pub mod runtime;
+pub mod shell_init;
 pub mod store;
 
 use anyhow::{anyhow, Result};

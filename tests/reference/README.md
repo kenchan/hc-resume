@@ -6,6 +6,7 @@ Run from repository root:
 
     python3 -m unittest discover -s tests/reference -v
 
-`test_spec.py` shares recovery cases with Rust. The original installer tests now
+`test_spec.py` shares recovery cases with Rust. Its monitor cases document the
+retired monitor; see the intentional differences in `docs/testing.md`. The original installer tests now
 point at this directory. The original packaging metadata is retained for history;
 the production package is defined by the root Cargo.toml.

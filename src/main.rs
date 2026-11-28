@@ -7,11 +7,15 @@ use hc_resume::{
     store::Store,
     string,
 };
-use std::{collections::BTreeMap, env, fs, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
 #[derive(Parser)]
 #[command(
     version,
-    about = "Restore exact agent conversations in kept herdr-core terminals (Linux)"
+    about = "Restore exact agent conversations in kept herdr-core terminals"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -19,11 +23,24 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Retired monitor; kept so units from older installs exit cleanly.
+    #[command(hide = true)]
     Daemon,
     Shell,
     Status,
-    Check,
     Harnesses,
+    /// Print shell code that closes a record after a deliberate agent exit.
+    Init {
+        shell: String,
+        /// Do not define a `codex` function that adds --no-daemon.
+        #[arg(long)]
+        no_codex: bool,
+    },
+    /// Called by the prompt hook with the previous command's exit status.
+    Settle {
+        #[arg(long, allow_hyphen_values = true)]
+        status: i32,
+    },
     Hook {
         #[arg(long, default_value = "codex")]
         agent: String,
@@ -47,7 +64,8 @@ enum Action {
 struct Install {
     #[arg(long,num_args=1..,default_values=["codex","claude"])]
     agents: Vec<String>,
-    #[arg(long)]
+    /// Accepted for compatibility; hc is no longer referenced by the install.
+    #[arg(long, hide = true)]
     hc: Option<String>,
     #[arg(long)]
     codex: Option<String>,
@@ -55,7 +73,8 @@ struct Install {
     claude: Option<String>,
     #[arg(long)]
     dry_run: bool,
-    #[arg(long)]
+    /// Accepted for compatibility; no service is installed any more.
+    #[arg(long, hide = true)]
     enable: bool,
 }
 fn run(action: Action) -> Result<()> {
@@ -87,6 +106,21 @@ fn run(action: Action) -> Result<()> {
             Ok(())
         }
         Action::Shell => runtime::shell(config_path().and_then(|p| read_json(&p)), &store),
+        Action::Settle { status } => runtime::settle(&store, status),
+        Action::Init { shell, no_codex } => {
+            let launcher = env::var("HC_RESUME_LAUNCHER")
+                .map(PathBuf::from)
+                .or_else(|_| env::current_exe())?;
+            print!(
+                "{}",
+                hc_resume::shell_init::script(&shell, &launcher.to_string_lossy(), !no_codex)?
+            );
+            Ok(())
+        }
+        Action::Daemon => {
+            runtime::log("the monitor was removed; run `hc-resume install` to retire its service");
+            Ok(())
+        }
         Action::Install(args) => {
             if unsafe { libc::geteuid() } == 0 {
                 bail!("run as your normal user, not with sudo");
@@ -126,15 +160,31 @@ fn run(action: Action) -> Result<()> {
                 binaries,
             };
             let plan = install::plan_install(&opts)?;
-            install::apply_plan(&plan, &state_root.join("hc-resume"), args.dry_run)?;
-            if args.enable && !args.dry_run {
-                install::systemctl(&["daemon-reload"])?;
-                install::systemctl(&[
-                    "enable",
-                    "--now",
-                    "hc-resume-core.service",
-                    "hc-resume.service",
-                ])?;
+            let state = state_root.join("hc-resume");
+            install::retire_units(
+                &state.join("install.json"),
+                args.dry_run,
+                install::systemctl,
+            )?;
+            install::apply_plan(&plan, &state, args.dry_run)?;
+            if !args.dry_run {
+                let shell = env::var("SHELL").unwrap_or_default();
+                let shell = Path::new(&shell)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .filter(|s| matches!(*s, "fish" | "zsh" | "bash"))
+                    .unwrap_or("bash");
+                println!(
+                    "next: add this line to your shell configuration so a deliberate agent exit ends recovery:"
+                );
+                println!(
+                    "  {}",
+                    if shell == "fish" {
+                        "hc-resume init fish | source".to_owned()
+                    } else {
+                        format!("eval \"$(hc-resume init {shell})\"")
+                    }
+                );
             }
             Ok(())
         }
@@ -169,7 +219,12 @@ fn run(action: Action) -> Result<()> {
                 }
             }
             if !dry_run {
-                install::systemctl(&["daemon-reload"])?;
+                if remove
+                    .iter()
+                    .any(|p| p.extension().is_some_and(|e| e == "service"))
+                {
+                    install::systemctl(&["daemon-reload"])?;
+                }
                 fs::remove_file(&manifest)?;
             } else {
                 println!("would remove {}", manifest.display());
@@ -179,8 +234,6 @@ fn run(action: Action) -> Result<()> {
         other => {
             let cfg = read_json(&config_path()?)?;
             match other {
-                Action::Daemon => runtime::daemon(&cfg, &store),
-                Action::Check => runtime::reconcile(&cfg, &store),
                 Action::Hook { agent } => runtime::hook(&cfg, &store, Harness::parse(&agent)?),
                 Action::Record {
                     agent,
@@ -205,7 +258,7 @@ fn run(action: Action) -> Result<()> {
 }
 fn main() {
     let cli = Cli::parse();
-    let hook = matches!(&cli.command, Action::Hook { .. });
+    let hook = matches!(&cli.command, Action::Hook { .. } | Action::Settle { .. });
     if let Err(e) = run(cli.command) {
         runtime::log(e);
         std::process::exit(if hook { 0 } else { 1 });
