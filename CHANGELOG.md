@@ -18,8 +18,8 @@
   gone.
 - Real-shell regressions for fish, zsh and bash, and a real-hc integration test
   for the prompt hook.
-- Removed the frozen Python reference from the tests; the integration drivers
-  now require the Rust binary (`HC_RESUME_BIN`).
+- Removed the frozen Python reference, and ported the process regressions and
+  real-hc integration drivers to `cargo test`; tests no longer need Python.
 - Dropped compatibility with the unpublished Python prototype: records without
   a `program` field are no longer resumed as Codex, and reinstalling always
   writes the generated hook command instead of keeping an older managed one.

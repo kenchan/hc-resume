@@ -2,11 +2,13 @@
 
 ## Rust tests and regressions
 
-`make check` runs `cargo test --locked`, the process regressions, rustfmt and
-Clippy with warnings denied. Rust 1.100+, Python 3.11+, Linux, Unix sockets and
-local process signals are required. The regressions also compile a small fixture with `cc`
-and drive fish, zsh and bash through a pseudo-terminal when they are installed (missing shells are
-skipped). No hc, credentials or agent installation is needed. After dependency download, tests run without network.
+`make check` runs `cargo test --locked`, rustfmt and Clippy with warnings
+denied. Rust 1.100+, Linux, Unix sockets and local process signals are
+required. The regressions also compile a small fixture with `cc` and drive
+fish, zsh and bash through a pseudo-terminal when they are installed (missing
+shells are skipped; `--nocapture` prints which ran). No hc, credentials or
+agent installation is needed. After dependency download, tests run without
+network.
 
 `tests/spec/recovery.json` holds 9 `eligibility` cases (may a recreated
 terminal resume its record) and 8 `settle` cases (does a prompt close a
@@ -15,15 +17,15 @@ private atomic storage, installer preservation/idempotence/uninstall, shutdown s
 settling through the real binary, and shell fallback. CLI tests use a private
 fake Unix-socket core.
 
-`tests/regression_test.py` has private-RPC regressions for nested harness
-ownership and bookkeeping errors while an agent is live, and real-shell
-regressions for the `init` snippet: other prompt hooks running
-first cannot turn a signal into success, and a user-defined `codex` is never
-replaced. `tests/prompt_hook.rs` drives the same shells from `cargo test`
-(through `openpty`, without extra crates): only status 0 closes a record, and a
-later success does not close a record kept after a signal. Another regression checks that registering the same conversation
-after a failed recovery attempt makes the record active again. Two Rust installer regressions cover failed installation,
-interrupted uninstall, and replacing stale or duplicate managed hooks.
+`tests/regression.rs` uses a private fake core for nested harness ownership,
+bookkeeping errors while an agent is live, and registering the same
+conversation after a failed recovery attempt (the record becomes active
+again). `tests/prompt_hook.rs` drives real shells with the `init` snippet
+through `openpty`: only status 0 closes a record, a later success does not
+close a record kept after a signal, other prompt hooks running first cannot
+turn a signal into success, and a user-defined `codex` is never replaced. Two
+Rust installer regressions cover failed installation, interrupted uninstall,
+and replacing stale or duplicate managed hooks.
 
 Before 0.2.0, a frozen Python prototype under `tests/reference/` served as a
 migration oracle; it was removed once the runtime diverged from it (see the git
@@ -31,18 +33,20 @@ history for its last version).
 
 ## Real hc integration
 
-`HC_BIN=/path/to/hc make integration` builds and tests the Rust binary. Tests
+`HC_BIN=/path/to/hc make integration` runs the ignored tests in
+`tests/integration.rs` one at a time; they fail when `HC_BIN` is unset. Tests
 create separate config/state/runtime directories and sockets; they never read
-production hooks, records or conversations. Set `HC_RESUME_BIN` to an absolute
-binary path to test a release build; the drivers require it. They also need
-`/usr/bin/python3`, `/usr/bin/node`, and `cc`.
+production hooks, records or conversations. They test the binary Cargo builds,
+or the one at `HC_RESUME_BIN` (an absolute path, for example a release build).
+They also need `/usr/bin/node` and `cc`; simulated agents are shell scripts and
+node programs.
 
-- `integration_test.py`: exact Codex/Claude resume argv after core stop/start,
-  stable terminal identity, Ctrl+C handling, normal exit, no repeat.
-- `claude_hook_integration_test.py`: actual hook subprocess/stdin JSON, native/npm
-  ancestry, simultaneous sessions, pending transcripts, nested/print/non-kept
-  exclusions, session switching and recovery-wrapper hooks.
-- `prompt_hook_integration_test.py`: kept terminals that run the recovery wrapper
+- `*_recovers_exact_session_once`: exact Codex/Claude resume argv after core
+  stop/start, stable terminal identity, Ctrl+C handling, normal exit, no repeat.
+- `claude_hooks_record_and_recover_exact_sessions`: actual hook subprocess/stdin
+  JSON, native/npm ancestry, simultaneous sessions, pending transcripts,
+  nested/print/non-kept exclusions, session switching and recovery-wrapper hooks.
+- `real_prompt_hook_settles_only_deliberate_exits`: kept terminals that run the recovery wrapper
   and bash with the `init` snippet; a status 0 exit closes its record, a signaled
   agent keeps its record after a later successful command, and only that
   conversation is resumed after a core restart. Requires `/bin/bash`.
@@ -51,7 +55,8 @@ Local validation used Linux ARM64 and hc 0.1.18. Agents are simulated fixtures.
 Rust tests and both real-hc integration drivers passed during migration. The
 prompt-hook change was validated with all three drivers against the official
 hc 0.1.22 Linux ARM64 release inside a Debian container (`rust:1.100-bookworm`
-with zsh, fish and nodejs added).
+with zsh, fish and nodejs added). The Rust ports of the regressions and drivers passed in the same
+container against hc 0.1.22.
 
 ## CI
 

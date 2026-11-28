@@ -6,7 +6,7 @@ use std::{
     io::{Read, Write},
     os::{
         fd::{FromRawFd, OwnedFd},
-        unix::process::CommandExt,
+        unix::{fs::PermissionsExt, process::CommandExt},
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -141,9 +141,9 @@ impl Drop for Pty {
     }
 }
 
-/// Types `lines` into `shell` after loading the `init` snippet, then waits
+/// Types `before`, the `init` snippet, then `lines` into `shell`, and waits
 /// until every line has run.
-fn run_shell(shell: (&str, &[&str]), base: &Path, lines: &[String]) {
+fn run_shell(shell: (&str, &[&str]), base: &Path, before: &[&str], lines: &[&str]) {
     let (name, argv) = shell;
     let init = if name == "fish" {
         format!("{BIN} init fish | source")
@@ -153,11 +153,13 @@ fn run_shell(shell: (&str, &[&str]), base: &Path, lines: &[String]) {
     let done = base.join("done");
     let _ = fs::remove_file(&done);
     let mut pty = Pty::spawn(argv, base);
-    for line in [init]
+    let script = before
         .iter()
-        .chain(lines)
-        .chain([&"touch done".to_string()])
-    {
+        .copied()
+        .chain([init.as_str()])
+        .chain(lines.iter().copied())
+        .chain(["touch done"]);
+    for line in script {
         pty.type_line(line);
     }
     wait_for(&format!("{name} ran every line"), || done.exists());
@@ -180,22 +182,97 @@ fn read(record: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(record).unwrap()).unwrap()
 }
 
+fn assert_kept_after_signal(record: &Path, shell: &str) {
+    let saved = read(record);
+    assert_eq!(
+        (&saved["status"], &saved["agent_exit"]),
+        (&"active".into(), &143.into()),
+        "{shell}"
+    );
+}
+
 #[test]
 fn only_status_zero_closes_and_later_success_keeps_signal_exit() {
     for shell in installed_shells() {
         let (_dir, base, record) = fixture();
         let agent = format!("sh agent.sh {} {SID}", record.display());
 
-        run_shell(shell, &base, &[format!("{agent} 143"), "true".into()]);
-        let saved = read(&record);
+        run_shell(shell, &base, &[], &[&format!("{agent} 143"), "true"]);
+        assert_kept_after_signal(&record, shell.0);
+
+        run_shell(shell, &base, &[], &[&format!("{agent} 0")]);
+        assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
+    }
+}
+
+#[test]
+fn other_prompt_hooks_cannot_turn_a_signal_into_success() {
+    for shell in installed_shells() {
+        let (before, after): (&[&str], &[&str]) = match shell.0 {
+            "bash" => (
+                &["PROMPT_COMMAND=\"true\""],
+                &["PROMPT_COMMAND=\"true;$PROMPT_COMMAND\""],
+            ),
+            "zsh" => (
+                &["precmd() { true }"],
+                &[
+                    "other_precmd() { true }",
+                    "precmd_functions=(other_precmd $precmd_functions)",
+                ],
+            ),
+            _ => (
+                &["function other_before --on-event fish_postexec; true; end"],
+                &["function other_after --on-event fish_postexec; true; end"],
+            ),
+        };
+        let (_dir, base, record) = fixture();
+        let agent = format!("sh agent.sh {} {SID} 143", record.display());
+        run_shell(shell, &base, before, &[after, &[agent.as_str()]].concat());
+        assert_kept_after_signal(&record, shell.0);
+    }
+}
+
+#[test]
+fn codex_gets_no_daemon_unless_user_defined_codex() {
+    for shell in installed_shells() {
+        let (_dir, base, _) = fixture();
+        fs::create_dir(base.join("bin")).unwrap();
+        let fake = base.join("bin/codex");
+        fs::write(&fake, "#!/bin/sh\necho \"$*\" >> calls\n").unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+        let calls = base.join("calls");
+
+        run_shell(
+            shell,
+            &base,
+            &[],
+            &[
+                "codex resume x",
+                "codex --remote ws://h",
+                "codex --no-daemon",
+            ],
+        );
         assert_eq!(
-            (&saved["status"], &saved["agent_exit"]),
-            (&"active".into(), &143.into()),
+            fs::read_to_string(&calls)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            ["--no-daemon resume x", "--remote ws://h", "--no-daemon"],
             "{}",
             shell.0
         );
 
-        run_shell(shell, &base, &[format!("{agent} 0")]);
-        assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
+        fs::remove_file(&calls).unwrap();
+        let user_codex = if shell.0 == "fish" {
+            "function codex; echo user >> calls; end"
+        } else {
+            "alias codex='echo user >> calls'"
+        };
+        run_shell(shell, &base, &[user_codex], &["codex resume x"]);
+        assert!(
+            fs::read_to_string(&calls).unwrap().starts_with("user"),
+            "{}",
+            shell.0
+        );
     }
 }

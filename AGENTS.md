@@ -39,7 +39,8 @@ intentional behavior change.
 
 ## Validation
 
-Use Rust 1.100+, Python 3.11+ and Linux. Process fixtures also need `cc`.
+Use Rust 1.100+ and Linux. Process fixtures also need `cc`; releases also need
+Python 3.11+.
 Choose checks for the behavior affected:
 
 | Change | Command |
@@ -47,12 +48,13 @@ Choose checks for the behavior affected:
 | Installer | `cargo test --locked --test install` |
 | Recovery rules and records | `cargo test --locked --test spec` |
 | CLI and wrapper | `cargo test --locked --test cli` |
-| Process ownership and concurrency | `cargo build --locked && python3 tests/regression_test.py` |
+| Process ownership and concurrency | `cargo test --locked --test regression` |
+| Prompt hook in real shells | `cargo test --locked --test prompt_hook` |
 | Full local checks before release or for broad changes | `make check` |
 | Recovery, hooks or process lifecycle with real hc | `HC_BIN=/path/to/hc make integration` |
 
-Integration tests use isolated cores and simulated agents, and require
-`/usr/bin/python3` and `/usr/bin/node`. See [testing details](docs/testing.md).
+Integration tests (`tests/integration.rs`, ignored by plain `cargo test`) use
+isolated cores and simulated agents, and require `/usr/bin/node`. See [testing details](docs/testing.md).
 Add the smallest regression that distinguishes a bug from correct behavior;
 combine related scenarios when clear. Avoid tests that mirror implementation
 or enumerate unrelated combinations. Documentation-only edits need no runtime
