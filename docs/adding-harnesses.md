@@ -26,7 +26,3 @@ Add tests for native/wrapper launchers, rejected batch modes, transcript identit
 pending writes, nested hooks, exact resume argv, and hooks under the recovery
 wrapper. Start from `tests/spec.rs` and the Claude integration fixture. Document
 real-agent/reboot verification separately from fixture results.
-
-`tests/reference/` preserves the pre-migration Python behavior, including its
-example third-harness contract test. It is a test oracle, not the Rust runtime's
-plugin API.

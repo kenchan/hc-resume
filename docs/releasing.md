@@ -11,7 +11,7 @@ public release history.
 3. Commit the intended source/docs/workflow files and push the branch. Confirm
    hosted CI succeeds. Optionally dispatch **Release** on that branch: it builds
    both architectures and saves artifacts without creating a GitHub Release.
-4. Push the matching tag (`v0.1.0` for this release). The Release workflow checks
+4. Push the matching tag (for example `v0.2.0`). The Release workflow checks
    the tag against Cargo.toml, runs the existing checks on native x86_64 and ARM64
    runners, builds both binaries, smoke-tests packaged archives, and publishes
    an alpha GitHub Release with SHA256SUMS. It requires no personal access token.
@@ -27,7 +27,7 @@ Local archive smoke test (run on the corresponding architecture):
 
 ```sh
 make release
-python3 scripts/package-release.py --target aarch64-unknown-linux-gnu --tag v0.1.0
+python3 scripts/package-release.py --target aarch64-unknown-linux-gnu --tag v0.2.0
 ```
 
 Local archives reflect the local machine's libc; they are not substitutes for

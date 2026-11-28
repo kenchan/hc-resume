@@ -1,20 +1,41 @@
 """Exercise real hc recovery in a separate core; never touches the user's core."""
-import importlib.util
+import fcntl
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import shutil
-import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests/reference"))
 RESUME = os.environ.get('HC_RESUME_BIN')
 HC = os.environ.get('HC_BIN') or shutil.which('hc')
-if not HC:
-    raise SystemExit('hc is required; set HC_BIN to the executable path')
+if not RESUME or not HC:
+    raise SystemExit('HC_RESUME_BIN and hc (or HC_BIN) are required')
+
+
+def boot_id():
+    return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+
+
+def fingerprint(pid):
+    stat = Path(f'/proc/{pid}/stat').read_text()
+    return f'{pid}:{stat.rsplit(")", 1)[1].split()[19]}'
+
+
+def write_record(state, record):
+    """Write a record the way hc-resume does: under its lock, atomically, 0600."""
+    with open(state / 'lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        tmp = state / f'.{record["terminal"]}.tmp'
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w') as f:
+            json.dump(record, f)
+        os.replace(tmp, state / f'{record["terminal"]}.json')
+
+
+def read_record(state, terminal):
+    return json.loads((state / f'{terminal}.json').read_text())
 
 
 def main(program='codex'):
@@ -54,17 +75,10 @@ def main(program='codex'):
                                   'codex': str(fake), 'codex_home': str(codex_home),
                                   'claude': str(fake), 'claude_home': str(claude_home), 'shell': ['/bin/bash']}))
         launcher = base / 'shell.py'
-        launcher.write_text('import os,sys,runpy\n'
-                            f'sys.path.insert(0, {str(ROOT / "tests/reference")!r})\n'
+        launcher.write_text('import os\n'
                             f'os.environ["HC_RESUME_CONFIG"]={str(cfg)!r}\n'
                             f'os.environ["HC_RESUME_STATE"]={str(state)!r}\n'
-                            f'sys.argv=[{str(ROOT / "tests/reference/hc_resume.py")!r},"shell"]\n'
-                            f'runpy.run_path({str(ROOT / "tests/reference/hc_resume.py")!r},run_name="__main__")\n')
-        if RESUME:
-            launcher.write_text('import os\n'
-                                f'os.environ["HC_RESUME_CONFIG"]={str(cfg)!r}\n'
-                                f'os.environ["HC_RESUME_STATE"]={str(state)!r}\n'
-                                f'os.execv({RESUME!r}, [{RESUME!r}, "shell"])\n')
+                            f'os.execv({RESUME!r}, [{RESUME!r}, "shell"])\n')
         core_config = base / 'config/herdr-core'
         core_config.mkdir(parents=True)
         (core_config / 'config.toml').write_text('shell = ["/usr/bin/python3", ' + json.dumps(str(launcher)) + ']\n')
@@ -88,26 +102,21 @@ def main(program='codex'):
             hc('run', '--bg', '--keep', '--name', 'recovery-test')
             t = json.loads(hc('get', 'recovery-test'))
             wait_for(lambda: (json.loads(hc('get', t['address'])).get('foreground') or {}).get('name') == 'bash')
-            spec = importlib.util.spec_from_file_location('r', ROOT / 'tests/reference/hc_resume.py')
-            r = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(r)
-            r.STATE = state
             record = {'version': 1, 'terminal': t['address'], 'status': 'active',
                       'core_id': json.loads((core_state / 'core.json').read_text())['id'],
-                      'created_ms': t['created_ms'], 'boot': r.boot_id(),
-                      'root': r.fingerprint(t['pid']), 'agent': '99999999:0',
+                      'created_ms': t['created_ms'], 'boot': boot_id(),
+                      'root': fingerprint(t['pid']), 'agent': '99999999:0',
                       'session': sid, 'cwd': str(base), 'transcript': str(transcript)}
             # Leave Codex records in legacy format to test backward compatibility.
             if program == 'claude':
                 record['program'] = program
-            with r.locked():
-                r.save(record)
+            write_record(state, record)
             hc('server', 'stop')
             time.sleep(0.5)
             hc('server', 'start')
             wait_for(lambda: marker.exists())
             hc('keys', t['address'], 'ctrl+c')
-            wait_for(lambda: r.read_record(t['address'])['status'] == 'closed')
+            wait_for(lambda: read_record(state, t['address'])['status'] == 'closed')
             expected = ['--resume', sid] if program == 'claude' else ['--no-daemon', 'resume', sid]
             assert json.loads(marker.read_text().splitlines()[0]) == expected
             restored = json.loads(hc('get', t['address']))

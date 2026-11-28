@@ -10,15 +10,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 import shutil
-import sys
 import time
 
-RESUME = [os.environ['HC_RESUME_BIN']] if os.environ.get('HC_RESUME_BIN') else [sys.executable, str(Path(__file__).resolve().parents[2] / 'tests/reference/hc_resume.py')]
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests/reference"))
+RESUME = [os.environ['HC_RESUME_BIN']] if os.environ.get('HC_RESUME_BIN') else []
 HC = os.environ.get('HC_BIN') or shutil.which('hc')
-if not HC:
-    raise SystemExit('hc is required; set HC_BIN to the executable path')
+if not RESUME or not HC:
+    raise SystemExit('HC_RESUME_BIN and hc (or HC_BIN) are required')
 
 NATIVE = r'''
 #include <stdlib.h>

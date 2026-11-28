@@ -11,12 +11,11 @@ changes. The runtime and installer are Rust; support is currently Linux only.
 - `src/harness.rs`: Codex/Claude recognition, transcripts and resume arguments.
 - `src/store.rs`: private records, locking and durable writes.
 - `src/install.rs`, `src/main.rs`: installation, CLI and retiring units of older installs.
-- `tests/spec/recovery.json`: behavior cases shared by Rust and the frozen Python
-  reference in `tests/reference/`.
+- `tests/spec/recovery.json`: data-driven recovery eligibility and settle cases.
 
 Read the relevant code and tests before changing behavior. Keep harness-specific
-rules in the harness adapter. Do not change the Python reference merely to make
-a Rust regression pass; document intentional behavior changes separately.
+rules in the harness adapter. Add or change a spec case together with any
+intentional behavior change.
 
 ## Recovery invariants
 
