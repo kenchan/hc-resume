@@ -136,11 +136,9 @@ is shared. The frozen Python prototype and its tests live under
 `tests/spec/recovery.json`. Follow
 [the contributor guide](CONTRIBUTING.md) and [adapter guide](docs/adding-harnesses.md).
 
-GitHub Actions runs Rust tests, fmt, Clippy, the Python reference tests, and a
-release build on Linux. Integration
-can be dispatched with a trusted hc binary URL and its SHA-256. No hosted CI run
-has happened until this repository is pushed; local results are documented in
-[testing](docs/testing.md).
+GitHub Actions runs Rust tests, fmt, Clippy, the Python reference tests, a
+release build, and the real-hc integration suite against a pinned, checksummed
+hc release on Linux x86_64. Details are in [testing](docs/testing.md).
 
 ## Important limits
 

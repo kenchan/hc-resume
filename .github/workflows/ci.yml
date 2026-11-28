@@ -4,17 +4,24 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      hc_binary_url:
-        description: HTTPS URL of a trusted Linux x86_64 hc binary (not an archive)
+      hc_archive_url:
+        description: 'HTTPS URL of a trusted herdr-core Linux x86_64 .tar.gz (default: the pinned release)'
         required: false
         type: string
       hc_sha256:
-        description: Expected SHA-256 for that hc binary
+        description: Expected SHA-256 of that archive
         required: false
         type: string
 
 permissions:
   contents: read
+
+# Pinned so an hc release cannot silently change CI results; bump deliberately
+# from https://releases.herdr.dev/core/latest.json.
+env:
+  HC_VERSION: 0.1.22
+  HC_ARCHIVE_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+  HC_ARCHIVE_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
 
 jobs:
   unit:
@@ -27,12 +34,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Install shells for the prompt-hook regressions
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
       - run: make check
       - run: make release
 
 
   integration:
-    if: github.event_name == 'workflow_dispatch' && inputs.hc_binary_url != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,16 +51,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fetch explicitly selected hc binary
+      - name: Fetch and verify hc
         env:
-          HC_BINARY_URL: ${{ inputs.hc_binary_url }}
-          HC_SHA256: ${{ inputs.hc_sha256 }}
+          INPUT_URL: ${{ inputs.hc_archive_url }}
+          INPUT_SHA256: ${{ inputs.hc_sha256 }}
         run: |
-          [[ "$HC_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
-          curl --fail --location --proto '=https' --proto-redir '=https' "$HC_BINARY_URL" -o "$RUNNER_TEMP/hc"
-          printf '%s  %s\n' "$HC_SHA256" "$RUNNER_TEMP/hc" | sha256sum --check -
-          chmod +x "$RUNNER_TEMP/hc"
+          url="${INPUT_URL:-$HC_ARCHIVE_URL}"
+          sha="${INPUT_URL:+$INPUT_SHA256}"
+          sha="${sha:-$HC_ARCHIVE_SHA256}"
+          [[ "$sha" =~ ^[a-fA-F0-9]{64}$ ]]
+          curl --fail --location --proto '=https' --proto-redir '=https' "$url" -o "$RUNNER_TEMP/hc.tar.gz"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/hc.tar.gz" | sha256sum --check -
+          mkdir "$RUNNER_TEMP/hc-dist"
+          tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc-dist"
+          ln -s "$RUNNER_TEMP/hc-dist/herdr-core" "$RUNNER_TEMP/hc"
           "$RUNNER_TEMP/hc" --version
+      - name: Provide the interpreters the fixtures expect
+        run: |
+          [ -x /usr/bin/node ] || sudo ln -s "$(command -v node)" /usr/bin/node
+          /usr/bin/node --version
+          /usr/bin/python3 --version
       - run: make integration
         env:
           HC_BIN: ${{ runner.temp }}/hc

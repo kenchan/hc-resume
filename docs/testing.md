@@ -70,10 +70,14 @@ with zsh, fish and nodejs added).
 
 ## CI
 
-GitHub Actions on Linux runs Rust tests, reference tests, fmt, Clippy and a release
-build. Manual integration accepts a trusted Linux x86_64 hc binary URL and SHA-256;
-it verifies the checksum before running. Hosted CI has not run before publication.
-The workflow intentionally does not guess an hc release download URL.
+GitHub Actions on Linux x86_64 runs two jobs on every push and pull request.
+`unit` runs `make check` (with zsh and fish installed, so the prompt-hook
+regressions cover all three shells) and a release build. `integration` runs
+`make integration` against a pinned hc release: the workflow downloads the
+official herdr-core Linux x86_64 archive for `HC_VERSION` from
+`releases.herdr.dev`, verifies its pinned SHA-256 and extracts it. Bump the
+version, URL and checksum together from `https://releases.herdr.dev/core/latest.json`.
+A manual dispatch can test another archive by giving its HTTPS URL and SHA-256.
 
 ## Real reboot verification
 
