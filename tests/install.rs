@@ -169,10 +169,10 @@ fn reinstall_replaces_stale_managed_hook_and_keeps_others() {
     let generated = doc["hooks"]["SessionStart"][0]["hooks"][0]["command"].clone();
     let stale = "/old/bin/hc-resume hook --agent codex";
     doc["hooks"]["SessionStart"][0]["hooks"][0]["command"] = json!(stale);
-    let groups = doc["hooks"]["SessionStart"].as_array_mut().unwrap();
-    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
-    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
-    groups.push(json!({"hooks":[{"command":"other","type":"command"}]}));
+    doc["hooks"]["SessionStart"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"hooks":[{"command":"other","type":"command"}]}));
     for entry in manifest["hooks"].as_array_mut().unwrap() {
         if entry["path"] == json!(path) {
             entry["command"] = json!(stale);
@@ -180,16 +180,25 @@ fn reinstall_replaces_stale_managed_hook_and_keeps_others() {
     }
     fs::write(&path, doc.to_string()).unwrap();
     fs::write(state.join("install.json"), manifest.to_string()).unwrap();
+    let commands = |path: &std::path::Path| -> Vec<Value> {
+        read_json(path).unwrap()["hooks"]["SessionStart"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["hooks"].as_array().unwrap().clone())
+            .map(|h| h["command"].clone())
+            .collect()
+    };
+    install::apply_plan(&install::plan_install(&o).unwrap(), &state, false).unwrap();
+    assert_eq!(commands(&path), [json!("other"), generated.clone()]);
+
+    let mut doc = read_json(&path).unwrap();
+    let groups = doc["hooks"]["SessionStart"].as_array_mut().unwrap();
+    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+    groups.push(json!({"hooks":[{"command":generated,"type":"command"}]}));
+    fs::write(&path, doc.to_string()).unwrap();
     let plan = install::plan_install(&o).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
-    let doc = read_json(&path).unwrap();
-    let commands: Vec<&Value> = doc["hooks"]["SessionStart"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|g| g["hooks"].as_array().unwrap())
-        .map(|h| &h["command"])
-        .collect();
-    assert_eq!(commands, [&generated, &json!("other")]);
+    assert_eq!(commands(&path), [json!("other"), generated.clone()]);
     assert_eq!(install::plan_install(&o).unwrap(), plan);
 }
