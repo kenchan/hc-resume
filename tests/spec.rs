@@ -27,8 +27,6 @@ fn shared_eligibility_spec() {
         );
     }
 }
-// The "monitor" cases describe the retired polling monitor and are executed
-// only by the frozen Python reference; Rust runs the prompt-hook cases.
 #[test]
 fn settle_spec() {
     let cases: Value = serde_json::from_str(include_str!("spec/recovery.json")).unwrap();

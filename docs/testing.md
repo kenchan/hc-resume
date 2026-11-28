@@ -1,19 +1,16 @@
 # Testing
 
-## Rust and migration specification
+## Rust tests and regressions
 
-`make check` runs `cargo test --locked`, Python reference tests, rustfmt and
+`make check` runs `cargo test --locked`, the process regressions, rustfmt and
 Clippy with warnings denied. Rust 1.100+, Python 3.11+, Linux, Unix sockets and
-local process signals are required. The review regressions also compile a small fixture with `cc`
+local process signals are required. The regressions also compile a small fixture with `cc`
 and drive fish, zsh and bash through a pseudo-terminal when they are installed (missing shells are
 skipped). No hc, credentials or agent installation is needed. After dependency download, tests run without network.
 
-`tests/spec/recovery.json` has three sections. Both Rust and the frozen Python
-implementation execute the 9 `eligibility` cases. The 14 `monitor` cases
-describe the retired polling monitor and are executed only by Python. The 8
-`settle` cases describe the prompt hook and are executed only by Rust.
-`tests/reference/` retains the original 25 tests plus two shared-case tests.
-Production Rust tests cover transcripts, interactive argv, legacy records,
+`tests/spec/recovery.json` holds 9 `eligibility` cases (may a recreated
+terminal resume its record) and 8 `settle` cases (does a prompt close a
+record). Production Rust tests cover transcripts, interactive argv, legacy records,
 private atomic storage, installer preservation/idempotence/uninstall, retiring
 version 2 units, shutdown signals, failed launch claims, failed resumed agents,
 settling through the real binary, and shell fallback. CLI tests use a private
@@ -28,29 +25,17 @@ replaced. Another regression checks that registering the same conversation
 after a failed recovery attempt makes the record active again. Two Rust installer regressions cover failed installation,
 interrupted uninstall, and migration-hook deduplication.
 
-### Intentional differences from the Python reference
-
-The Python reference keeps a polling monitor that closes records when the agent
-disappears while a shell stays alive, when the terminal is removed or keep is
-disabled, and when a resumed agent ends unless the system is stopping. The Rust
-runtime has no monitor. Records close only on exit status 0, from the prompt
-hook or the recovery wrapper; a resumed agent that fails keeps its record and
-its attempt claim. Records of removed terminals are no longer closed, but they
-cannot be resumed because eligibility still checks the core and terminal
-identity.
-
-The Python oracle is not installed or imported by the Rust binary. Changes to
-behavior should first have a distinguishing regression case; do not silently
-change the oracle to accommodate a porting bug.
+Before 0.2.0, a frozen Python prototype under `tests/reference/` served as a
+migration oracle; it was removed once the runtime diverged from it (see the git
+history for its last version).
 
 ## Real hc integration
 
 `HC_BIN=/path/to/hc make integration` builds and tests the Rust binary. Tests
 create separate config/state/runtime directories and sockets; they never read
 production hooks, records or conversations. Set `HC_RESUME_BIN` to an absolute
-binary path to test a release build. Python drivers need `/usr/bin/python3`,
-`/usr/bin/node`, and `cc`. Directly running the drivers without `HC_RESUME_BIN`
-selects the Python reference implementation for comparison.
+binary path to test a release build; the drivers require it. They also need
+`/usr/bin/python3`, `/usr/bin/node`, and `cc`.
 
 - `integration_test.py`: exact Codex/Claude resume argv after core stop/start,
   legacy records, stable terminal identity, Ctrl+C handling, normal exit, no repeat.
@@ -81,11 +66,16 @@ A manual dispatch can test another archive by giving its HTTPS URL and SHA-256.
 
 ## Real reboot verification
 
-The Python and Rust prototypes passed real Linux ARM64 reboots with Codex:
-the same kept terminal and conversation were restored by the native wrapper.
-The initial public release adds the reviewed fixes; its validation is automated and does not
-imply another host reboot. Real Claude validation is still pending. Fixture tests establish the interface contract, not
-upstream authentication or real-agent compatibility.
+Before 0.2.0, the Python and Rust prototypes passed real Linux ARM64 reboots
+with Codex. The hook-only build (`06fffe5`) passed a real reboot on Raspberry
+Pi OS 13 (Linux ARM64) with Bash, hc 0.1.18 and Codex CLI 0.172.0, after
+migrating from the monitor version
+([#3](https://github.com/kenchan/hc-resume/issues/3)): a running Codex resumed
+its exact conversation in the same terminal, a conversation ended with `/exit`
+was not resumed, and `/exit` in the resumed conversation closed its record.
+Real Claude Code and the in-place upgrade path are still unverified. Fixture
+tests establish the interface contract, not upstream authentication or
+real-agent compatibility.
 
 On an authorized disposable machine/session: enable the hook, confirm the exact
 ID in `hc-resume status`, reboot, inspect the original terminal without manually

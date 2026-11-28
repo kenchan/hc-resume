@@ -33,13 +33,13 @@ Files are written with atomic replacement and file/directory `fsync`.
 ## Status and requirements
 
 **Alpha. Linux only**, herdr-core, and fish, zsh or bash for the prompt hook.
-The runtime is a native Rust binary; Python is only used for reference/integration tests.
+The runtime is a native Rust binary; Python is only used by tests.
 Building requires Rust 1.100 or newer. Tests have run with hc 0.1.18;
 run the integration suite when using a different hc version.
 
 | Harness | Resume behavior | Verification |
 | --- | --- | --- |
-| Codex CLI | Exact conversation, `--no-daemon` | Python prototype and the Rust prototype passed a real host reboot; Rust also passes real-hc fixture integration |
+| Codex CLI | Exact conversation, `--no-daemon` | The hook-only build passed a real Linux ARM64 reboot with Codex CLI 0.172.0; also real-hc fixture integration |
 | Claude Code | Exact conversation, native/npm process recognition | Real hook subprocess + real hc + simulated Claude; real Claude reboot still unverified |
 
 This project does not install agent CLIs, authenticate them, or carry over
@@ -131,12 +131,11 @@ fixtures simulate the agents, but run real hooks, process checks and hc RPCs.
 
 Harness-specific behavior lives in `src/harness.rs`: process detection,
 transcript validation, hook filtering and resume arguments. The recovery engine
-is shared. The frozen Python prototype and its tests live under
-`tests/reference/`; both implementations check the same recovery cases in
-`tests/spec/recovery.json`. Follow
+is shared. Recovery eligibility and settle rules are checked by data-driven
+cases in `tests/spec/recovery.json`. Follow
 [the contributor guide](CONTRIBUTING.md) and [adapter guide](docs/adding-harnesses.md).
 
-GitHub Actions runs Rust tests, fmt, Clippy, the Python reference tests, a
+GitHub Actions runs Rust tests, fmt, Clippy, the process regressions, a
 release build, and the real-hc integration suite against a pinned, checksummed
 hc release on Linux x86_64. Details are in [testing](docs/testing.md).
 

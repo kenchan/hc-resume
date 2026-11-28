@@ -10,7 +10,7 @@ OSの停止、端末の消失では記録を残します。coreがkept端末を�
 `codex --no-daemon resume <id>` または `claude --resume <id>` を実行します。
 常駐プロセスやサービスはありません。coreが再び起動したとき（Herdrの再接続など）に復元が始まります。
 
-初回公開版は **0.1.0（alpha）** です。Linux x86_64／ARM64向けの配布物と
+現在のバージョンは **0.2.0（alpha）** です。Linux x86_64／ARM64向けの配布物と
 チェックサムを[リリース手順](docs/releasing.md)のパイプラインで生成します。
 
 ## ビルド・導入
@@ -55,16 +55,15 @@ hc-resume status
 ## テスト
 
 ```sh
-make check        # Rustテスト・fmt・Clippy・Python参照実装のテスト
+make check        # Rustテスト・fmt・Clippy・プロセスの回帰テスト
 make integration  # 隔離した実hcを使う。hc、Python、cc、nodeが必要
 ```
 
-元のPython実装とテストは `tests/reference/` に保存しています。
-共通の仕様ケース `tests/spec/recovery.json` をPythonとRustの両方で検証します。
+復元の可否と記録を閉じる規則は、仕様ケース `tests/spec/recovery.json` で検証します。
 Rust版は実hcを使ったCodex／Claudeの復元、Ctrl+C、通常終了、Claudeのnative／npm、
 子エージェント除外、会話切替、復元中フックの結合テストに対応しています。
 
-Python試作版とRust試作版で、Codexの実マシン再起動後の復元を確認済みです。
+フックだけの版で、Codexの実マシン（Linux ARM64）再起動後の復元を確認済みです。
 実Claudeでの動作確認はまだです。結合テストのエージェントはフィクスチャです。
 
 ## 制約
