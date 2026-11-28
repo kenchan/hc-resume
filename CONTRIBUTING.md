@@ -1,7 +1,7 @@
 # Contributing
 
-Use Rust 1.100+ on Linux, with rustfmt and Clippy. Python 3.11+ runs the process
-regressions and integration drivers. Start with `make check`; no account,
+Use Rust 1.100+ on Linux, with rustfmt and Clippy; `make release` also needs
+Python 3.11+. Start with `make check`; no account,
 agent CLI or live hc is needed. Unix sockets and local process signals must be
 available to the test process.
 

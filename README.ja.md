@@ -56,7 +56,7 @@ hc-resume status
 
 ```sh
 make check        # Rustテスト・fmt・Clippy・プロセスの回帰テスト
-make integration  # 隔離した実hcを使う。hc、Python、cc、nodeが必要
+make integration  # 隔離した実hcを使う。HC_BIN、cc、nodeが必要
 ```
 
 復元の可否と記録を閉じる規則は、仕様ケース `tests/spec/recovery.json` で検証します。
