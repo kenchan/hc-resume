@@ -1,6 +1,6 @@
 # Adding an agent harness
 
-`src/runtime.rs` owns process ancestry, terminal identity, monitoring and recovery
+`src/runtime.rs` owns process ancestry, terminal identity, settling and recovery
 claiming. `src/store.rs` owns durable persistence. `src/harness.rs` owns the
 explicit `Harness` enum and its behavior. No record can load an external module
 or provide a command to execute.

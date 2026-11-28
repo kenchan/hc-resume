@@ -83,6 +83,7 @@ fn install_is_private_idempotent_and_preserves_settings() {
         "existing-hook"
     );
     assert!(!removed.contains(&state));
+    assert!(!o.config_root.join("systemd").exists());
 }
 #[test]
 fn dry_run_creates_nothing() {
@@ -114,16 +115,11 @@ fn custom_shell_and_edited_managed_shell_are_protected() {
     assert!(install::plan_uninstall(&o.state_root.join("hc-resume/install.json")).is_err());
 }
 #[test]
-fn quoting_handles_spaces_specifiers_and_rejects_newlines() {
+fn shell_quoting_matches_shlex() {
     assert_eq!(
         install::shell_quote("/home/me/.local/bin/hc-resume"),
         "/home/me/.local/bin/hc-resume"
     );
-    assert_eq!(
-        install::systemd_quote("/a%name/b c").unwrap(),
-        "\"/a%%name/b c\""
-    );
-    assert!(install::systemd_quote("/a\nb").is_err());
     assert_eq!(install::shell_quote("a'b"), "'a'\"'\"'b'");
 }
 
@@ -148,9 +144,8 @@ fn failed_install_does_not_publish_shell_and_uninstall_can_resume() {
     let manifest = state.join("install.json");
     let (plan, remove) = install::plan_uninstall(&manifest).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
-    // Simulate interruption after settings and the first unit have been removed.
+    // Simulate interruption after settings and the launcher have been removed.
     assert_eq!(remove.last(), Some(&manifest));
-    assert_eq!(remove[0].extension().unwrap(), "service");
     fs::remove_file(&remove[0]).unwrap();
     let (retry, remaining) = install::plan_uninstall(&manifest).unwrap();
     install::apply_plan(&retry, &state, false).unwrap();
@@ -196,4 +191,52 @@ fn reinstall_preserves_trusted_migration_hook_without_duplicates() {
         trusted
     );
     assert_eq!(install::plan_install(&o).unwrap(), plan);
+}
+
+#[test]
+fn upgrade_retires_units_from_a_version_2_install() {
+    let temp = tempfile::tempdir().unwrap();
+    let o = options(temp.path());
+    configure(&o);
+    let state = o.state_root.join("hc-resume");
+    let units = o.config_root.join("systemd/user");
+    fs::create_dir_all(&units).unwrap();
+    let unit_paths = ["hc-resume.service", "hc-resume-core.service"].map(|n| units.join(n));
+    for p in &unit_paths {
+        fs::write(p, "[Unit]\n").unwrap();
+    }
+    fs::create_dir_all(&state).unwrap();
+    let manifest = state.join("install.json");
+    fs::write(
+        &manifest,
+        json!({"version":2,"core_config":o.config_root.join("herdr-core/config.toml"),"shell_block":"","hooks":[],"launcher":o.home.join(".local/bin/hc-resume"),"units":unit_paths}).to_string(),
+    )
+    .unwrap();
+    let mut calls = Vec::new();
+    install::retire_units(&manifest, true, |a| {
+        calls.push(a.join(" "));
+        Ok(())
+    })
+    .unwrap();
+    assert!(calls.is_empty() && unit_paths.iter().all(|p| p.exists()));
+    install::retire_units(&manifest, false, |a| {
+        calls.push(a.join(" "));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        calls,
+        [
+            "disable --now hc-resume.service hc-resume-core.service",
+            "daemon-reload"
+        ]
+    );
+    assert!(unit_paths.iter().all(|p| !p.exists()));
+    let plan = install::plan_install(&o).unwrap();
+    install::apply_plan(&plan, &state, false).unwrap();
+    let written = read_json(&manifest).unwrap();
+    assert_eq!(written["version"], 3);
+    assert!(written.get("units").is_none());
+    let launcher = fs::read_to_string(o.home.join(".local/bin/hc-resume")).unwrap();
+    assert!(launcher.contains("export HC_RESUME_LAUNCHER="));
 }

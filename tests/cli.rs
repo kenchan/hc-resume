@@ -166,3 +166,50 @@ fn invalid_hook_is_nonblocking_and_has_no_stdout() {
     assert!(out.status.success());
     assert!(out.stdout.is_empty());
 }
+#[test]
+fn resumed_agent_failure_keeps_record_without_retry() {
+    let f = Fixture::new();
+    let agent = f.cfg.parent().unwrap().join("failing-codex");
+    fs::write(&agent, "#!/bin/sh\nexit 3\n").unwrap();
+    fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut cfg = read_json(&f.cfg).unwrap();
+    cfg["codex"] = json!(agent);
+    fs::write(&f.cfg, cfg.to_string()).unwrap();
+    let mut child = f.spawn();
+    wait(|| child.try_wait().unwrap().is_some());
+    let r = f.store.read("t1").unwrap().unwrap();
+    assert_eq!(
+        (r["status"].as_str(), r["agent_exit"].as_i64()),
+        (Some("attempting"), Some(3))
+    );
+}
+#[test]
+fn settle_closes_only_on_first_prompt_after_deliberate_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store {
+        dir: dir.path().join("records"),
+    };
+    let me = hc_resume::runtime::fingerprint(std::process::id()).unwrap();
+    let boot = hc_resume::runtime::boot_id().unwrap();
+    let seed = || {
+        let _l = store.lock().unwrap();
+        store
+            .save(&json!({"terminal":"t1","status":"active","session":SID,"boot":boot,"root":me,"agent":"99999999:0"}))
+            .unwrap();
+    };
+    let settle = |status: &str| {
+        let out = Command::new(BIN)
+            .args(["settle", "--status", status])
+            .env("HC_RESUME_STATE", &store.dir)
+            .env("HC_TERMINAL_ID", "t1")
+            .output()
+            .unwrap();
+        assert!(out.status.success() && out.stdout.is_empty());
+        store.read("t1").unwrap().unwrap()
+    };
+    seed();
+    assert_eq!(settle("143")["agent_exit"], 143);
+    assert_eq!(settle("0")["status"], "active");
+    seed();
+    assert_eq!(settle("0")["status"], "closed");
+}

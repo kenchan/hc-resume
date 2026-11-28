@@ -1,6 +1,8 @@
-"""Four review regressions using private RPC, real ancestry/signals, and fake agents."""
+"""Review regressions using private RPC, real ancestry/signals, real shells and fake agents."""
 import json
 import os
+import pty
+import shutil
 from pathlib import Path
 import signal
 import socket
@@ -41,7 +43,6 @@ class Regressions(unittest.TestCase):
         self.claude_transcript.parent.mkdir(parents=True)
         self.claude_transcript.write_text(json.dumps(dict(sessionId=SID2, cwd=str(b))))
         (b / 'core.json').write_text('{"id":"core"}')
-        self.script('systemctl', 'if [ -f "$FIX/gate" ]; then touch "$FIX/called"; while [ ! -f "$FIX/release" ]; do /bin/sleep .01; done; fi\necho running\n')
         self.script('shell', 'touch "$FIX/shell-reached"\n')
         cfg = dict(socket=str(b/'sock'), core_state=str(b), codex_home=str(b/'cx'), claude_home=str(b/'cl'), codex=str(b/'codex'), shell=[str(b/'shell')])
         (b/'config.json').write_text(json.dumps(cfg))
@@ -149,31 +150,17 @@ int main(int argc, char **argv) {
         (b/'quit').touch()
         p.wait(5)
 
-    def test_monitor_snapshot_cannot_close_later_registration(self):
+    def test_registration_after_failed_attempt_becomes_active(self):
         b = self.base
         (b/'root').write_text(str(os.getpid()))
-        (b/'gate').touch()
-        check, _ = self.spawn('check')
-        wait(lambda: (b/'called').exists())
-        register, _ = self.spawn('record', 't1', SID)
-        wait(lambda: (b/'get-called').exists())
-        # Registration has fetched the terminal; it must wait for this pass's lock.
-        time.sleep(.05)
-        self.assertIsNone(register.poll())
-        (b/'release').touch()
-        self.assertEqual(check.wait(5), 0)
-        self.assertEqual(register.wait(5), 0)
-        self.assertEqual(json.loads(self.record.read_text())['status'], 'active')
-
-    def test_sigterm_during_probe_preserves_record(self):
-        self.seed()
-        (self.base/'gate').touch()
-        p, _ = self.spawn('daemon')
-        wait(lambda: (self.base/'called').exists())
-        p.send_signal(signal.SIGTERM)
-        (self.base/'release').touch()
-        self.assertEqual(p.wait(5), 0)
-        self.assertEqual(json.loads(self.record.read_text())['status'], 'active')
+        with open('/proc/sys/kernel/random/boot_id') as f:
+            boot = f.read().strip()
+        for age, expected in ((60, 'active'), (0, 'attempting')):
+            with self.subTest(age=age):
+                self.record.write_text(json.dumps(dict(terminal='t1', core_id='core', created_ms=123, session=SID, program='codex', status='attempting', attempt_boot=boot, attempt_at=time.time() - age, agent='99999999:0', boot=boot, root='9:1', cwd=str(b), transcript=str(self.transcript))))
+                register, _ = self.spawn('record', 't1', SID)
+                self.assertEqual(register.wait(5), 0)
+                self.assertEqual(json.loads(self.record.read_text())['status'], expected)
 
     def test_bookkeeping_failure_does_not_abandon_child(self):
         b = self.base
@@ -194,6 +181,116 @@ int main(int argc, char **argv) {
         (b/'quit').touch()
         self.assertEqual(p.wait(5), 0)
         self.assertEqual(json.loads(self.record.read_text())['status'], 'closed')
+
+AGENT = r'''
+import json, os, sys
+def fp(pid):
+    with open(f'/proc/{pid}/stat') as f:
+        return f"{pid}:{f.read().rsplit(')', 1)[1].split()[19]}"
+with open('/proc/sys/kernel/random/boot_id') as f:
+    boot = f.read().strip()
+record = dict(terminal='t1', status='active', session=sys.argv[2], boot=boot,
+              root=fp(os.getppid()), agent=fp(os.getpid()))
+with open(sys.argv[1], 'w') as f:
+    json.dump(record, f)
+sys.exit(int(sys.argv[3]))
+'''
+
+class PromptHook(unittest.TestCase):
+    """The init snippet in real interactive shells: settle only a deliberate exit."""
+    SHELLS = {'bash': ['bash', '--norc', '--noprofile', '-i'],
+              'zsh': ['zsh', '-f', '-i'],
+              'fish': ['fish', '--no-config', '-i']}
+
+    def run_shell(self, name, base, lines, before=(), after=()):
+        argv = self.SHELLS[name]
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('HC_', 'CODEX_', 'CLAUDE_'))}
+        env.update(HC_TERMINAL_ID='t1', HC_RESUME_STATE=str(base / 'records'),
+                   HC_RESUME_LAUNCHER=BIN, HOME=str(base), TERM='dumb',
+                   PATH=str(base / 'bin') + ':' + os.environ.get('PATH', '/usr/bin:/bin'))
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(base)
+            os.execvpe(argv[0], argv, env)
+        def drain():
+            try:
+                while os.read(fd, 65536):
+                    pass
+            except OSError:
+                pass
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        init = f'{BIN} init fish | source' if name == 'fish' else f'eval "$({BIN} init {name})"'
+        try:
+            for line in [*before, init, *after, *lines, 'touch done']:
+                os.write(fd, (line + '\n').encode())
+                time.sleep(.3)
+            wait(lambda: (base / 'done').exists())
+            time.sleep(.3)
+        finally:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+            os.close(fd)
+
+    def test_only_status_zero_closes_and_later_success_keeps_signal_exit(self):
+        found = [n for n in self.SHELLS if shutil.which(n)]
+        if not found:
+            self.skipTest('no supported shell installed')
+        for name in found:
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix='hc-prompt-') as tmp:
+                base = Path(tmp)
+                (base / 'records').mkdir()
+                (base / 'agent.py').write_text(AGENT)
+                record = base / 'records/t1.json'
+                agent = f'python3 agent.py {record} {SID}'
+                self.run_shell(name, base, [f'{agent} 143', 'true'])
+                saved = json.loads(record.read_text())
+                self.assertEqual((saved['status'], saved.get('agent_exit')), ('active', 143))
+                (base / 'done').unlink()
+                self.run_shell(name, base, [f'{agent} 0'])
+                self.assertEqual(json.loads(record.read_text())['status'], 'closed')
+
+    def test_other_prompt_hooks_cannot_turn_a_signal_into_success(self):
+        found = [n for n in self.SHELLS if shutil.which(n)]
+        if not found:
+            self.skipTest('no supported shell installed')
+        others = {'bash': (['PROMPT_COMMAND="true"'], ['PROMPT_COMMAND="true;$PROMPT_COMMAND"']),
+                  'zsh': (['precmd() { true }'], ['other_precmd() { true }', 'precmd_functions=(other_precmd $precmd_functions)']),
+                  'fish': (['function other_before --on-event fish_postexec; true; end'],
+                           ['function other_after --on-event fish_postexec; true; end'])}
+        for name in found:
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix='hc-order-') as tmp:
+                base = Path(tmp)
+                (base / 'records').mkdir()
+                (base / 'agent.py').write_text(AGENT)
+                record = base / 'records/t1.json'
+                before, after = others[name]
+                self.run_shell(name, base, [f'python3 agent.py {record} {SID} 143'], before=before, after=after)
+                saved = json.loads(record.read_text())
+                self.assertEqual((saved['status'], saved.get('agent_exit')), ('active', 143))
+
+    def test_codex_gets_no_daemon_unless_user_defined_codex(self):
+        found = [n for n in self.SHELLS if shutil.which(n)]
+        if not found:
+            self.skipTest('no supported shell installed')
+        user_alias = {'bash': "alias codex='echo user >> calls'",
+                      'zsh': "alias codex='echo user >> calls'",
+                      'fish': "function codex; echo user >> calls; end"}
+        for name in found:
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix='hc-codex-') as tmp:
+                base = Path(tmp)
+                (base / 'records').mkdir()
+                (base / 'bin').mkdir()
+                fake = base / 'bin/codex'
+                fake.write_text('#!/bin/sh\necho "$*" >> calls\n')
+                fake.chmod(0o700)
+                self.run_shell(name, base, ['codex resume x', 'codex --remote ws://h', 'codex --no-daemon'])
+                self.assertEqual((base / 'calls').read_text().splitlines(),
+                                 ['--no-daemon resume x', '--remote ws://h', '--no-daemon'])
+                (base / 'calls').unlink()
+                (base / 'done').unlink()
+                self.run_shell(name, base, ['codex resume x'], before=[user_alias[name]])
+                self.assertTrue((base / 'calls').read_text().startswith('user'), name)
 
 if __name__ == '__main__':
     unittest.main()

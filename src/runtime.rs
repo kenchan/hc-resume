@@ -1,5 +1,5 @@
 use crate::{
-    harness::{argv, basename, record_harness, resolve_missing, Harness},
+    harness::{argv, record_harness, resolve_missing, Harness},
     now, read_json,
     store::Store,
     string, text,
@@ -9,15 +9,19 @@ use serde_json::{json, Value};
 use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::{net::UnixStream, process::CommandExt},
+    os::unix::{
+        net::UnixStream,
+        process::{CommandExt, ExitStatusExt},
+    },
     path::Path,
-    process::{Command, Stdio},
+    process::Command,
     sync::atomic::{AtomicI32, Ordering},
     thread::sleep,
     time::{Duration, Instant},
 };
 
 static STOP: AtomicI32 = AtomicI32::new(0);
+const ATTEMPT_WINDOW_SECS: f64 = 30.0;
 extern "C" fn stop(sig: i32) {
     STOP.store(sig, Ordering::SeqCst);
 }
@@ -226,10 +230,14 @@ pub fn register(cfg: &Value, store: &Store, request: Registration<'_>) -> Result
     let boot = boot_id()?;
     let _lock = store.lock()?;
     let old = store.read(terminal)?.unwrap_or(json!({}));
+    // Only the resumed agent's own start hook, inside the attempt window, keeps
+    // the claim; a later registration (e.g. a manual resume after a failed
+    // attempt) must become active again, as nothing else promotes it.
     let attempt = old["status"] == "attempting"
         && old["session"] == session
         && record_harness(&old).ok() == Some(harness)
-        && old["attempt_boot"] == boot;
+        && old["attempt_boot"] == boot
+        && now() - old["attempt_at"].as_f64().unwrap_or(0.0) < ATTEMPT_WINDOW_SECS;
     let mut r = json!({"version":2,"program":harness.name(),"core_id":core_id(cfg)?,"terminal":terminal,"created_ms":t["created_ms"],"session":session,"transcript":path,"cwd":cwd,"boot":boot,"root":root,"agent":agent,"status":if attempt {"attempting"} else {"active"},"updated":now()});
     if attempt {
         for key in ["attempt_boot", "attempt_root", "attempt_at"] {
@@ -279,41 +287,6 @@ pub fn recovery_eligible(r: &Value, t: &Value, boot: &str, root: &str, identity:
         && t["state"] == "live"
         && (r["boot"] != boot || r["root"] != root)
 }
-pub fn shutting_down() -> bool {
-    if stopping() {
-        return true;
-    }
-    let Ok(mut child) = Command::new("systemctl")
-        .arg("is-system-running")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return true;
-    };
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => {
-                let mut out = String::new();
-                return stopping()
-                    || child
-                        .stdout
-                        .take()
-                        .is_none_or(|mut s| s.read_to_string(&mut out).is_err())
-                    || out.trim() == "stopping";
-            }
-            Ok(None) if start.elapsed() < Duration::from_secs(1) => {
-                sleep(Duration::from_millis(20))
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return true;
-            }
-        }
-    }
-}
 pub fn close_record(store: &Store, r: &mut Value, reason: &str) -> Result<()> {
     // Called under the store lock. A stop may arrive while a probe/lock waits.
     if stopping() {
@@ -326,106 +299,52 @@ pub fn close_record(store: &Store, r: &mut Value, reason: &str) -> Result<()> {
     log(format!("{}: closed ({reason})", string(r, "terminal")));
     Ok(())
 }
-/// Pure state transition; callers supply a consistent process/core snapshot.
-pub fn reconcile_record(
+/// Pure decision for the first shell prompt after the recorded agent ended.
+/// Only exit status 0 is evidence of a deliberate exit; any other status is
+/// remembered so later successful commands in the same shell cannot close it.
+pub fn settle_record(
     r: &mut Value,
-    t: Option<&Value>,
     boot: &str,
     root: Option<&str>,
     alive: bool,
-    time: f64,
+    status: i32,
 ) -> Option<&'static str> {
-    if !matches!(r["status"].as_str(), Some("active" | "attempting")) {
-        return None;
-    }
-    let reason = if t.is_none_or(|t| t["created_ms"] != r["created_ms"]) {
-        Some("terminal removed or replaced")
-    } else if t.is_some_and(|t| {
-        t["keep"] != true
-            || (t["state"] == "finished"
-                && matches!(t["reason"].as_str(), Some("exited" | "killed")))
-    }) {
-        Some("terminal closed or keep disabled")
-    } else {
-        None
-    };
-    if reason.is_some() {
-        return reason;
-    }
-    let t = t.unwrap();
-    if r["boot"] != boot || r["root"].as_str() != root {
-        return None;
-    }
-    if alive {
-        r.as_object_mut().unwrap().remove("missing_since");
-        if r["status"] == "attempting" && time - r["attempt_at"].as_f64().unwrap_or(time) >= 30.0 {
-            r["status"] = json!("active");
-        }
-    } else if t["foreground"]["pid"] == t["pid"]
-        && argv(&t["foreground"]["argv"])
-            .first()
-            .is_some_and(|s| matches!(basename(s), "bash" | "zsh" | "fish" | "sh"))
+    if r["status"] != "active"
+        || r["boot"] != boot
+        || r["root"].as_str() != root
+        || alive
+        || !r["agent_exit"].is_null()
     {
-        if let Some(since) = r["missing_since"].as_f64().filter(|s| *s != 0.0) {
-            if time - since >= 10.0 {
-                return Some("agent exited; shell remained alive");
-            }
-        } else {
-            r["missing_since"] = json!(time);
-        }
+        return None;
     }
+    if status == 0 {
+        return Some("agent exited with status 0");
+    }
+    r["agent_exit"] = json!(status);
     None
 }
-pub fn reconcile(cfg: &Value, store: &Store) -> Result<()> {
-    // Serialize the snapshot with hook registration: never apply an older list
-    // to a record created after that list was sampled.
-    let _lock = store.lock()?;
-    let reply = rpc(cfg, "terminal.list", json!({"all":true}))?;
-    let terms = reply["terminals"]
-        .as_array()
-        .ok_or_else(|| anyhow!("invalid terminal list"))?;
-    if shutting_down() {
+/// Called from the prompt hook installed by `init`. The calling shell is the
+/// terminal root, so its parent PID identifies the root process.
+pub fn settle(store: &Store, status: i32) -> Result<()> {
+    let Ok(terminal) = env::var("HC_TERMINAL_ID") else {
+        return Ok(());
+    };
+    if store.path(&terminal).map(|p| !p.exists()).unwrap_or(true) {
         return Ok(());
     }
+    let root = fingerprint(std::os::unix::process::parent_id());
     let boot = boot_id()?;
-    for mut r in store.records()? {
-        if stopping() {
-            break;
-        }
-        let before = r.clone();
-        let t = terms.iter().find(|t| t["address"] == r["terminal"]);
-        let root = t.and_then(|t| fingerprint(pid(&t["pid"])));
-        let alive = agent_alive(&r);
-        if let Some(reason) = reconcile_record(&mut r, t, &boot, root.as_deref(), alive, now()) {
-            close_record(store, &mut r, reason)?;
-        } else if r != before {
-            store.save(&r)?;
-        }
-    }
-    Ok(())
-}
-pub fn daemon(cfg: &Value, store: &Store) -> Result<()> {
-    signal(libc::SIGTERM, stop as *const () as libc::sighandler_t);
-    signal(libc::SIGINT, stop as *const () as libc::sighandler_t);
-    log("monitor started (5 second interval)");
-    let mut last = String::new();
-    while !stopping() {
-        match reconcile(cfg, store) {
-            Ok(()) => last.clear(),
-            Err(e) => {
-                let msg = e.to_string();
-                if msg != last {
-                    log(format!("monitor waiting: {msg}"));
-                    last = msg;
-                }
-            }
-        }
-        for _ in 0..10 {
-            if stopping() {
-                break;
-            }
-            sleep(Duration::from_millis(500));
-        }
+    let _lock = store.lock()?;
+    let Some(mut r) = store.read(&terminal)? else {
+        return Ok(());
+    };
+    let before = r.clone();
+    let alive = agent_alive(&r);
+    if let Some(reason) = settle_record(&mut r, &boot, root.as_deref(), alive, status) {
+        close_record(store, &mut r, reason)?;
+    } else if r != before {
+        r["updated"] = json!(now());
+        store.save(&r)?;
     }
     Ok(())
 }
@@ -531,7 +450,9 @@ fn run_selected(cfg: &Value, store: &Store, terminal: &str, selected: &Value) ->
                             r["agent"] = json!(fingerprint(child.id()).unwrap_or("0:0".into()));
                         }
                     }
-                    if started.elapsed() >= Duration::from_secs(30) && r["status"] == "attempting" {
+                    if started.elapsed().as_secs_f64() >= ATTEMPT_WINDOW_SECS
+                        && r["status"] == "attempting"
+                    {
                         r["status"] = json!("active");
                     }
                     if r != before {
@@ -557,10 +478,28 @@ fn run_selected(cfg: &Value, store: &Store, terminal: &str, selected: &Value) ->
         }
         sleep(Duration::from_millis(500));
     };
-    if !shutting_down() {
-        let _lock = store.lock()?;
-        if let Some(mut r) = store.read(terminal)? {
-            close_record(store, &mut r, &format!("resumed agent ended ({status})"))?;
+    if stopping() {
+        return Ok(());
+    }
+    let _lock = store.lock()?;
+    if let Some(mut r) = store.read(terminal)? {
+        if r["root"] != selected["root"] || r["status"] == "closed" {
+            return Ok(());
+        }
+        if status.success() {
+            close_record(store, &mut r, "resumed agent exited with status 0")?;
+        } else {
+            // The user's shell replaces this process next; its first prompt
+            // must not treat this exit as settled by a later success. An exit
+            // within the attempt window stays "attempting" so it is not retried.
+            r["agent_exit"] = json!(status
+                .code()
+                .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)));
+            r["updated"] = json!(now());
+            store.save(&r)?;
+            log(format!(
+                "{terminal}: resumed agent ended ({status}); record kept"
+            ));
         }
     }
     Ok(())

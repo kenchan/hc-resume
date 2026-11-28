@@ -700,5 +700,160 @@
       "status": "closed",
       "missing_since": null
     }
+  ],
+  "settle": [
+    {
+      "name": "deliberate_exit_closes",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "boot": "b1",
+      "root": "10:1",
+      "alive": false,
+      "exit_status": 0,
+      "status": "closed",
+      "agent_exit": null
+    },
+    {
+      "name": "signal_exit_is_remembered",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "boot": "b1",
+      "root": "10:1",
+      "alive": false,
+      "exit_status": 143,
+      "status": "active",
+      "agent_exit": 143
+    },
+    {
+      "name": "later_success_keeps_signal_exit",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2",
+        "agent_exit": 143
+      },
+      "boot": "b1",
+      "root": "10:1",
+      "alive": false,
+      "exit_status": 0,
+      "status": "active",
+      "agent_exit": 143
+    },
+    {
+      "name": "live_agent_ignored",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "boot": "b1",
+      "root": "10:1",
+      "alive": true,
+      "exit_status": 0,
+      "status": "active",
+      "agent_exit": null
+    },
+    {
+      "name": "previous_boot_ignored",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "boot": "b2",
+      "root": "10:1",
+      "alive": false,
+      "exit_status": 0,
+      "status": "active",
+      "agent_exit": null
+    },
+    {
+      "name": "other_shell_ignored",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "boot": "b1",
+      "root": "30:3",
+      "alive": false,
+      "exit_status": 0,
+      "status": "active",
+      "agent_exit": null
+    },
+    {
+      "name": "attempt_ignored",
+      "record": {
+        "terminal": "t1",
+        "status": "attempting",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "boot": "b1",
+      "root": "10:1",
+      "alive": false,
+      "exit_status": 0,
+      "status": "attempting",
+      "agent_exit": null
+    },
+    {
+      "name": "closed_unchanged",
+      "record": {
+        "terminal": "t1",
+        "status": "closed",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "boot": "b1",
+        "root": "10:1",
+        "agent": "20:2"
+      },
+      "boot": "b1",
+      "root": "10:1",
+      "alive": false,
+      "exit_status": 0,
+      "status": "closed",
+      "agent_exit": null
+    }
   ]
 }

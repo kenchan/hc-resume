@@ -45,17 +45,6 @@ pub fn shell_quote(s: &str) -> String {
     }
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
-pub fn systemd_quote(s: &str) -> Result<String> {
-    if s.contains(['\n', '\r']) {
-        bail!("newlines are not allowed in installation paths");
-    }
-    Ok(format!(
-        "\"{}\"",
-        s.replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('%', "%%")
-    ))
-}
 pub fn which(s: &str) -> Option<String> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|p| p.join(s))
@@ -87,9 +76,10 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
     let mut plan = Plan::new();
     plan.insert(binary.clone(), (fs::read(&o.source)?, 0o755));
     let launch = format!(
-        "#!/bin/sh\nexport HC_RESUME_CONFIG={}\nexport HC_RESUME_STATE={}\nexec {} \"$@\"\n",
+        "#!/bin/sh\nexport HC_RESUME_CONFIG={}\nexport HC_RESUME_STATE={}\nexport HC_RESUME_LAUNCHER={}\nexec {} \"$@\"\n",
         shell_quote(&path_string(&config_path)),
         shell_quote(&path_string(&state)),
+        shell_quote(&path_string(&launcher)),
         shell_quote(&path_string(&binary))
     );
     plan.insert(launcher.clone(), (launch.into_bytes(), 0o755));
@@ -201,46 +191,6 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
     };
     let _: toml::Value = toml::from_str(&core_text)?;
     plan.insert(core.clone(), (core_text.into_bytes(), 0o600));
-    let hc = o
-        .binaries
-        .get("hc")
-        .cloned()
-        .or_else(|| which("hc"))
-        .ok_or_else(|| anyhow!("hc not found; supply --hc /absolute/path"))?;
-    let mut paths = vec![
-        o.home.join(".local/bin"),
-        Path::new(&hc).parent().unwrap_or(Path::new(".")).to_owned(),
-    ];
-    for h in &o.agents {
-        paths.push(
-            Path::new(text(&cfg, h.name())?)
-                .parent()
-                .unwrap_or(Path::new("."))
-                .to_owned(),
-        );
-    }
-    paths.extend(["/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
-    let path = path_string(Path::new(&env::join_paths(paths)?));
-    let environment = [
-        ("PATH", path),
-        ("XDG_CONFIG_HOME", path_string(&o.config_root)),
-        ("XDG_STATE_HOME", path_string(&o.state_root)),
-        ("HC_SOCKET", text(&cfg, "socket")?.into()),
-    ]
-    .iter()
-    .map(|(k, v)| {
-        Ok(format!(
-            "Environment={}",
-            systemd_quote(&format!("{k}={v}"))?
-        ))
-    })
-    .collect::<Result<Vec<_>>>()?
-    .join("\n");
-    let units = o.config_root.join("systemd/user");
-    let core_unit = units.join("hc-resume-core.service");
-    let monitor_unit = units.join("hc-resume.service");
-    plan.insert(core_unit.clone(),(format!("[Unit]\nDescription=Start herdr-core for kept terminal recovery\nAfter=network.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\n{environment}\nExecStart={} server start\nKillMode=process\nTimeoutStartSec=30\n\n[Install]\nWantedBy=default.target\n",systemd_quote(&hc)?).into_bytes(),0o644));
-    plan.insert(monitor_unit.clone(),(format!("[Unit]\nDescription=Monitor agent recovery records for herdr-core\nWants=hc-resume-core.service\nAfter=hc-resume-core.service\n\n[Service]\nType=simple\n{environment}\nExecStart={} daemon\nRestart=on-failure\nRestartSec=5\nTimeoutStopSec=5\nUMask=0077\nNoNewPrivileges=true\n\n[Install]\nWantedBy=default.target\n",systemd_quote(&path_string(&launcher))?).into_bytes(),0o644));
     let manifest = state.join("install.json");
     let mut hooks = BTreeMap::new();
     for e in old["hooks"]
@@ -258,7 +208,7 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
     add_json(
         &mut plan,
         manifest,
-        &json!({"version":2,"core_config":core,"shell_block":block,"hooks":hooks.values().collect::<Vec<_>>(),"launcher":launcher,"binary":binary,"units":[monitor_unit,core_unit]}),
+        &json!({"version":3,"core_config":core,"shell_block":block,"hooks":hooks.values().collect::<Vec<_>>(),"launcher":launcher,"binary":binary}),
     )?;
     Ok(plan)
 }
@@ -417,10 +367,8 @@ pub fn plan_uninstall(manifest: &Path) -> Result<(Plan, Vec<PathBuf>)> {
         add_json(&mut plan, path, &doc)?;
     }
     let mut remove = Vec::new();
-    for p in m["units"]
-        .as_array()
-        .ok_or_else(|| anyhow!("invalid manifest units"))?
-    {
+    // Version 2 installs also published systemd units.
+    for p in m["units"].as_array().into_iter().flatten() {
         remove.push(
             p.as_str()
                 .ok_or_else(|| anyhow!("invalid unit path"))?
@@ -434,6 +382,50 @@ pub fn plan_uninstall(manifest: &Path) -> Result<(Plan, Vec<PathBuf>)> {
     // Caller must retain this until unit cleanup and daemon-reload succeed.
     remove.push(manifest.to_owned());
     Ok((plan, remove))
+}
+/// Stop, disable and remove the monitor/core units recorded by an older
+/// install, so an old monitor no longer closes records by the old rules.
+pub fn retire_units(
+    manifest: &Path,
+    dry_run: bool,
+    mut systemctl: impl FnMut(&[&str]) -> Result<()>,
+) -> Result<Vec<PathBuf>> {
+    if !manifest.exists() {
+        return Ok(Vec::new());
+    }
+    let units: Vec<PathBuf> = read_json(manifest)?["units"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .collect();
+    if units.is_empty() {
+        return Ok(units);
+    }
+    for p in &units {
+        println!(
+            "{} {}",
+            if dry_run { "would retire" } else { "retire" },
+            p.display()
+        );
+    }
+    if dry_run {
+        return Ok(units);
+    }
+    let names: Vec<&str> = units
+        .iter()
+        .filter_map(|p| p.file_name().and_then(|s| s.to_str()))
+        .collect();
+    let mut args = vec!["disable", "--now"];
+    args.extend(&names);
+    systemctl(&args)?;
+    for p in &units {
+        fs::remove_file(p)?;
+    }
+    systemctl(&["daemon-reload"])?;
+    Ok(units)
 }
 pub fn systemctl(args: &[&str]) -> Result<()> {
     if !Command::new("systemctl")
