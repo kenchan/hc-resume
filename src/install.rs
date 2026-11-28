@@ -7,7 +7,6 @@ use std::{
     io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 const BEGIN: &str = "# BEGIN hc-resume managed shell\n";
@@ -223,7 +222,7 @@ pub fn apply_plan(plan: &Plan, state: &Path, dry_run: bool) -> Result<()> {
     fs::create_dir_all(&backup)?;
     fs::set_permissions(&backup, fs::Permissions::from_mode(0o700))?;
     // Stage every write and back up every original before publishing any change.
-    // Dependencies and manifest precede hooks/services/core config, so even a
+    // Dependencies and manifest precede hooks/core config, so even a
     // power loss leaves references pointing at existing executables and cleanup
     // information available. Ordinary commit failures roll back completed writes.
     let manifest_path = state.join("install.json");
@@ -350,75 +349,10 @@ pub fn plan_uninstall(manifest: &Path) -> Result<(Plan, Vec<PathBuf>)> {
         }
         add_json(&mut plan, path, &doc)?;
     }
-    let mut remove = Vec::new();
-    // Version 2 installs also published systemd units.
-    for p in m["units"].as_array().into_iter().flatten() {
-        remove.push(
-            p.as_str()
-                .ok_or_else(|| anyhow!("invalid unit path"))?
-                .into(),
-        );
-    }
-    remove.push(PathBuf::from(text(&m, "launcher")?));
-    if let Some(p) = m["binary"].as_str() {
-        remove.push(p.into());
-    }
-    // Caller must retain this until unit cleanup and daemon-reload succeed.
-    remove.push(manifest.to_owned());
+    let remove = vec![
+        PathBuf::from(text(&m, "launcher")?),
+        PathBuf::from(text(&m, "binary")?),
+        manifest.to_owned(),
+    ];
     Ok((plan, remove))
-}
-/// Stop, disable and remove the monitor/core units recorded by an older
-/// install, so an old monitor no longer closes records by the old rules.
-pub fn retire_units(
-    manifest: &Path,
-    dry_run: bool,
-    mut systemctl: impl FnMut(&[&str]) -> Result<()>,
-) -> Result<Vec<PathBuf>> {
-    if !manifest.exists() {
-        return Ok(Vec::new());
-    }
-    let units: Vec<PathBuf> = read_json(manifest)?["units"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(PathBuf::from)
-        .filter(|p| p.exists())
-        .collect();
-    if units.is_empty() {
-        return Ok(units);
-    }
-    for p in &units {
-        println!(
-            "{} {}",
-            if dry_run { "would retire" } else { "retire" },
-            p.display()
-        );
-    }
-    if dry_run {
-        return Ok(units);
-    }
-    let names: Vec<&str> = units
-        .iter()
-        .filter_map(|p| p.file_name().and_then(|s| s.to_str()))
-        .collect();
-    let mut args = vec!["disable", "--now"];
-    args.extend(&names);
-    systemctl(&args)?;
-    for p in &units {
-        fs::remove_file(p)?;
-    }
-    systemctl(&["daemon-reload"])?;
-    Ok(units)
-}
-pub fn systemctl(args: &[&str]) -> Result<()> {
-    if !Command::new("systemctl")
-        .arg("--user")
-        .args(args)
-        .status()?
-        .success()
-    {
-        bail!("systemctl failed");
-    }
-    Ok(())
 }

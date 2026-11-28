@@ -83,7 +83,6 @@ fn install_is_private_idempotent_and_preserves_settings() {
         "existing-hook"
     );
     assert!(!removed.contains(&state));
-    assert!(!o.config_root.join("systemd").exists());
 }
 #[test]
 fn dry_run_creates_nothing() {
@@ -193,52 +192,4 @@ fn reinstall_replaces_stale_managed_hook_and_keeps_others() {
         .collect();
     assert_eq!(commands, [&generated, &json!("other")]);
     assert_eq!(install::plan_install(&o).unwrap(), plan);
-}
-
-#[test]
-fn upgrade_retires_units_from_a_version_2_install() {
-    let temp = tempfile::tempdir().unwrap();
-    let o = options(temp.path());
-    configure(&o);
-    let state = o.state_root.join("hc-resume");
-    let units = o.config_root.join("systemd/user");
-    fs::create_dir_all(&units).unwrap();
-    let unit_paths = ["hc-resume.service", "hc-resume-core.service"].map(|n| units.join(n));
-    for p in &unit_paths {
-        fs::write(p, "[Unit]\n").unwrap();
-    }
-    fs::create_dir_all(&state).unwrap();
-    let manifest = state.join("install.json");
-    fs::write(
-        &manifest,
-        json!({"version":2,"core_config":o.config_root.join("herdr-core/config.toml"),"shell_block":"","hooks":[],"launcher":o.home.join(".local/bin/hc-resume"),"units":unit_paths}).to_string(),
-    )
-    .unwrap();
-    let mut calls = Vec::new();
-    install::retire_units(&manifest, true, |a| {
-        calls.push(a.join(" "));
-        Ok(())
-    })
-    .unwrap();
-    assert!(calls.is_empty() && unit_paths.iter().all(|p| p.exists()));
-    install::retire_units(&manifest, false, |a| {
-        calls.push(a.join(" "));
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(
-        calls,
-        [
-            "disable --now hc-resume.service hc-resume-core.service",
-            "daemon-reload"
-        ]
-    );
-    assert!(unit_paths.iter().all(|p| !p.exists()));
-    let plan = install::plan_install(&o).unwrap();
-    install::apply_plan(&plan, &state, false).unwrap();
-    let written = read_json(&manifest).unwrap();
-    assert_eq!(written["version"], 3);
-    assert!(written.get("units").is_none());
-    let launcher = fs::read_to_string(o.home.join(".local/bin/hc-resume")).unwrap();
-    assert!(launcher.contains("export HC_RESUME_LAUNCHER="));
 }

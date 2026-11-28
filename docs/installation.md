@@ -1,8 +1,9 @@
-# Installation and upgrades
+# Installation
 
 Run the installer as your regular user. `--dry-run` only reports paths; it does
-not create backups or directories. No service is installed; `--enable` is still
-accepted and ignored. The installer never reboots the host.
+not create backups or directories. No service is installed. The installer never
+reboots the host. To upgrade from 0.1.0, run its `hc-resume uninstall` first,
+then install this version.
 
 Paths follow `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR`; defaults
 are the usual user directories. Agent configuration directories follow
@@ -61,19 +62,12 @@ installer. Then set hc-resume's `shell` array to your saved argv. This is the
 normal shell that takes over after recovery; it must not point back to the
 recovery wrapper. Do not remove a script while core still references it.
 
-## Core lifecycle and upgrades
+## Core lifecycle
 
 hc starts its core on demand, for example over SSH through `hc connect`, and
 manages logout lingering itself. Recovery runs inside the core's recreated
 terminals, so it begins whenever the core starts again. hc-resume installs no
 service and nothing of it runs in the background.
-
-Versions before the prompt hook installed `hc-resume.service` (a monitor) and
-`hc-resume-core.service`. Installing this version reads the previous manifest,
-then stops, disables and removes those units and reloads systemd before any
-other change, so an old monitor no longer closes records by its old rules. A
-monitor still started from an old unit exits immediately. Disabling the old
-core unit does not terminate existing core terminals.
 
 Recovered agents run with the core's environment. Agents must be able to load
 their normal authentication/configuration without relying on a variable set
@@ -83,9 +77,8 @@ only in an interactive shell.
 
 Remove the `hc-resume init` line from your shell configuration first.
 `hc-resume uninstall --dry-run` reports managed changes. Without dry-run, the
-installer disables/stops units left by older versions, removes only the marked
-shell block and its own hook commands, then removes the launcher, binary, units
-and manifest. Records and backups remain. Unrelated settings are preserved.
+installer removes only the marked shell block and its own hook commands, then
+removes the launcher, binary and manifest. Records and backups remain. Unrelated settings are preserved.
 
 If the managed shell block was edited, uninstall fails before deleting the
 launcher. Remove the core reference manually rather than leaving core pointing
@@ -99,9 +92,8 @@ manifest for cleanup, and rolls back committed files on ordinary write errors.
 If rollback itself fails, the error identifies private backups with a
 `restore.json` mapping. Cross-file updates cannot be atomic across power loss.
 
-Uninstall retains its manifest until file removal (and, for older installs,
-unit removal and daemon-reload) succeeds.
+Uninstall retains its manifest until file removal succeeds.
 Rerun the same uninstall command after resolving a failure; already-removed
 managed settings and files are accepted. An edited custom shell still requires
-manual review. Reinstallation preserves a manifest-tracked trusted compatibility
-hook instead of adding a second direct hook.
+manual review. Reinstallation replaces the manifest-tracked hook command instead
+of adding a second one.

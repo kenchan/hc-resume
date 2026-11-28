@@ -13,8 +13,9 @@
   active again.
 - The init snippet defines `codex` with `--no-daemon` inside hc unless a
   `codex` function or alias already exists (`--no-codex` to skip).
-- Reinstalling retires units from 0.1.0. `--enable` and `--hc` are accepted
-  and ignored.
+- No upgrade path from 0.1.0: run its `hc-resume uninstall` first, then
+  install this version. `--enable`, `--hc` and the `daemon` subcommand are
+  gone.
 - Real-shell regressions for fish, zsh and bash, and a real-hc integration test
   for the prompt hook.
 - Removed the frozen Python reference from the tests; the integration drivers
@@ -22,12 +23,9 @@
 - Dropped compatibility with the unpublished Python prototype: records without
   a `program` field are no longer resumed as Codex, and reinstalling always
   writes the generated hook command instead of keeping an older managed one.
+  Backward compatibility is not kept before 1.0.0.
 - Codex passed a real reboot on Linux ARM64 after migrating from the monitor
   version. Real Claude Code verification is still pending.
-
-This release follows 0.1.0. Any 0.2.x build that predates it was an
-unpublished local build, so compare installs by whether the monitor units
-exist, not by version number.
 
 ## 0.1.0 — Initial public release (alpha)
 

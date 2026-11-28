@@ -11,8 +11,7 @@ skipped). No hc, credentials or agent installation is needed. After dependency d
 `tests/spec/recovery.json` holds 9 `eligibility` cases (may a recreated
 terminal resume its record) and 8 `settle` cases (does a prompt close a
 record). Production Rust tests cover transcripts, interactive argv, records without a harness,
-private atomic storage, installer preservation/idempotence/uninstall, retiring
-version 2 units, shutdown signals, failed launch claims, failed resumed agents,
+private atomic storage, installer preservation/idempotence/uninstall, shutdown signals, failed launch claims, failed resumed agents,
 settling through the real binary, and shell fallback. CLI tests use a private
 fake Unix-socket core.
 
@@ -73,7 +72,7 @@ migrating from the monitor version
 ([#3](https://github.com/kenchan/hc-resume/issues/3)): a running Codex resumed
 its exact conversation in the same terminal, a conversation ended with `/exit`
 was not resumed, and `/exit` in the resumed conversation closed its record.
-Real Claude Code and the in-place upgrade path are still unverified. Fixture
+Real Claude Code is still unverified. Fixture
 tests establish the interface contract, not upstream authentication or
 real-agent compatibility.
 

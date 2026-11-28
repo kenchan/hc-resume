@@ -20,9 +20,6 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
-    /// Retired monitor; kept so units from older installs exit cleanly.
-    #[command(hide = true)]
-    Daemon,
     Shell,
     Status,
     Harnesses,
@@ -61,18 +58,12 @@ enum Action {
 struct Install {
     #[arg(long,num_args=1..,default_values=["codex","claude"])]
     agents: Vec<String>,
-    /// Accepted for compatibility; hc is no longer referenced by the install.
-    #[arg(long, hide = true)]
-    hc: Option<String>,
     #[arg(long)]
     codex: Option<String>,
     #[arg(long)]
     claude: Option<String>,
     #[arg(long)]
     dry_run: bool,
-    /// Accepted for compatibility; no service is installed any more.
-    #[arg(long, hide = true)]
-    enable: bool,
 }
 fn run(action: Action) -> Result<()> {
     let store = Store { dir: state_path()? };
@@ -114,10 +105,6 @@ fn run(action: Action) -> Result<()> {
             );
             Ok(())
         }
-        Action::Daemon => {
-            runtime::log("the monitor was removed; run `hc-resume install` to retire its service");
-            Ok(())
-        }
         Action::Install(args) => {
             if unsafe { libc::geteuid() } == 0 {
                 bail!("run as your normal user, not with sudo");
@@ -135,14 +122,10 @@ fn run(action: Action) -> Result<()> {
                     .unwrap_or(PathBuf::from(format!("/run/user/{}", unsafe {
                         libc::getuid()
                     })));
-            let binaries: BTreeMap<_, _> = [
-                ("hc", args.hc),
-                ("codex", args.codex),
-                ("claude", args.claude),
-            ]
-            .into_iter()
-            .filter_map(|(k, v)| v.map(|v| (k.into(), v)))
-            .collect();
+            let binaries: BTreeMap<_, _> = [("codex", args.codex), ("claude", args.claude)]
+                .into_iter()
+                .filter_map(|(k, v)| v.map(|v| (k.into(), v)))
+                .collect();
             let opts = install::Options {
                 home,
                 config_root,
@@ -158,11 +141,6 @@ fn run(action: Action) -> Result<()> {
             };
             let plan = install::plan_install(&opts)?;
             let state = state_root.join("hc-resume");
-            install::retire_units(
-                &state.join("install.json"),
-                args.dry_run,
-                install::systemctl,
-            )?;
             install::apply_plan(&plan, &state, args.dry_run)?;
             if !args.dry_run {
                 let shell = env::var("SHELL").unwrap_or_default();
@@ -191,19 +169,6 @@ fn run(action: Action) -> Result<()> {
             }
             let manifest = store.dir.join("install.json");
             let (plan, remove) = install::plan_uninstall(&manifest)?;
-            if !dry_run {
-                // A previous attempt may already have removed some unit files.
-                let units: Vec<&str> = remove
-                    .iter()
-                    .filter(|p| p.extension().is_some_and(|e| e == "service") && p.exists())
-                    .filter_map(|p| p.file_name().and_then(|s| s.to_str()))
-                    .collect();
-                if !units.is_empty() {
-                    let mut args = vec!["disable", "--now"];
-                    args.extend(units);
-                    install::systemctl(&args)?;
-                }
-            }
             install::apply_plan(&plan, &store.dir, dry_run)?;
             for p in remove.iter().filter(|p| **p != manifest) {
                 println!(
@@ -216,12 +181,6 @@ fn run(action: Action) -> Result<()> {
                 }
             }
             if !dry_run {
-                if remove
-                    .iter()
-                    .any(|p| p.extension().is_some_and(|e| e == "service"))
-                {
-                    install::systemctl(&["daemon-reload"])?;
-                }
                 fs::remove_file(&manifest)?;
             } else {
                 println!("would remove {}", manifest.display());
