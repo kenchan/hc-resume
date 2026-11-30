@@ -45,6 +45,7 @@ pub fn shell_quote(s: &str) -> String {
 }
 pub fn which(s: &str) -> Option<String> {
     env::split_paths(&env::var_os("PATH")?)
+        .filter(|p| p.is_absolute())
         .map(|p| p.join(s))
         .find(|p| p.is_file())
         .map(|p| p.to_string_lossy().into_owned())
@@ -86,7 +87,7 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
         let name = h.name();
         let map = cfg.as_object_mut().unwrap();
         if let Some(bin) = o.binaries.get(name) {
-            map.insert(name.into(), json!(bin));
+            map.insert(name.into(), json!(path_string(&std::path::absolute(bin)?)));
         } else {
             map.entry(name).or_insert(json!(
                 which(name).unwrap_or(path_string(&o.home.join(".local/bin").join(name)))

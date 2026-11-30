@@ -79,7 +79,13 @@ impl Harness {
     }
     pub fn resume(self, cfg: &Value, session: &str) -> Result<Vec<String>> {
         let id = uuid::Uuid::parse_str(session)?.to_string();
-        let mut argv = vec![text(cfg, self.name())?.to_owned()];
+        let bin = text(cfg, self.name())?;
+        // Recovery starts in the recorded working directory, where a relative
+        // path would run a file from that workspace.
+        if !Path::new(bin).is_absolute() {
+            bail!("{} path must be absolute: {bin}", self.name());
+        }
+        let mut argv = vec![bin.to_owned()];
         argv.extend(match self {
             Self::Codex => vec!["--no-daemon".into(), "resume".into(), id],
             Self::Claude => vec!["--resume".into(), id],

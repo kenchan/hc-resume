@@ -156,6 +156,33 @@ fn failed_launch_is_claimed_once_and_falls_back_to_shell() {
     assert_eq!(f.store.read("t1").unwrap().unwrap(), before);
 }
 #[test]
+fn relative_shell_path_does_not_resolve_in_the_recorded_workspace() {
+    let f = Fixture::new();
+    let workspace = f.cfg.parent().unwrap();
+    let start = tempfile::tempdir().unwrap();
+    for (dir, marker) in [(workspace, "workspace"), (start.path(), "start")] {
+        let shell = dir.join("login-shell");
+        fs::write(
+            &shell,
+            format!("#!/bin/sh\necho {marker} > {}/ran\n", workspace.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut cfg = read_json(&f.cfg).unwrap();
+    cfg["codex"] = json!("/does/not/exist");
+    cfg["shell"] = json!(["./login-shell"]);
+    fs::write(&f.cfg, cfg.to_string()).unwrap();
+    let mut c = f.command();
+    let mut child = c.arg("shell").current_dir(start.path()).spawn().unwrap();
+    f.root.store(child.id(), Ordering::SeqCst);
+    wait(|| child.try_wait().unwrap().is_some());
+    assert_eq!(
+        fs::read_to_string(workspace.join("ran")).unwrap(),
+        "start\n"
+    );
+}
+#[test]
 fn invalid_hook_is_nonblocking_and_has_no_stdout() {
     let temp = tempfile::tempdir().unwrap();
     let out = Command::new(BIN)
