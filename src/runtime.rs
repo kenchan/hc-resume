@@ -516,6 +516,12 @@ pub fn shell(cfg: Result<Value>, store: &Store) -> Result<()> {
     signal(libc::SIGHUP, stop as *const () as libc::sighandler_t);
     signal(libc::SIGINT, noop as *const () as libc::sighandler_t);
     signal(libc::SIGQUIT, noop as *const () as libc::sighandler_t);
+    let mut args = argv(&cfg["shell"]);
+    // Recovery changes into the recorded working directory, so resolve a
+    // relative shell path against the terminal's own directory first.
+    if let Some(first) = args.first_mut().filter(|a| a.contains('/')) {
+        *first = std::path::absolute(&*first)?.to_string_lossy().into_owned();
+    }
     let terminal = env::var("HC_TERMINAL_ID").unwrap_or_default();
     let result = select(&cfg, store, &terminal).and_then(|r| match r {
         Some(r) if !stopping() => run_selected(&cfg, store, &terminal, &r),
@@ -530,7 +536,6 @@ pub fn shell(cfg: Result<Value>, store: &Store) -> Result<()> {
     for s in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT] {
         signal(s, libc::SIG_DFL);
     }
-    let args = argv(&cfg["shell"]);
     if args.is_empty() {
         bail!("configured shell is empty");
     }
