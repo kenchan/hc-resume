@@ -2,6 +2,9 @@
 
 ## 0.2.0 — Hook-only recovery (alpha)
 
+- Agent executables must be absolute paths. The installer stores `--codex`/`--claude`
+  as absolute paths and ignores relative `PATH` entries; recovery refuses a
+  relative path, which would resolve inside the recorded workspace.
 - Removed the polling monitor and both systemd user units. Nothing runs in the
   background; recovery starts whenever the hc core starts again.
 - New `hc-resume init fish|zsh|bash` prompt hook and `hc-resume settle`: a

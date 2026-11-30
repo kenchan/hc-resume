@@ -73,6 +73,17 @@ fn install_is_private_idempotent_and_preserves_settings() {
         read_json(&o.config_root.join("hc-resume/config.json")).unwrap()["claude"],
         "/new/claude"
     );
+    o.binaries.insert("claude".into(), "bin/claude".into());
+    let plan = install::plan_install(&o).unwrap();
+    install::apply_plan(&plan, &state, false).unwrap();
+    assert_eq!(
+        read_json(&o.config_root.join("hc-resume/config.json")).unwrap()["claude"],
+        std::env::current_dir()
+            .unwrap()
+            .join("bin/claude")
+            .to_str()
+            .unwrap()
+    );
     let (plan, removed) = install::plan_uninstall(&state.join("install.json")).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
     let doc = read_json(&hooks).unwrap();
