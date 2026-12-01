@@ -45,6 +45,8 @@ enum Action {
         terminal: String,
         session: String,
     },
+    /// Stop recovering a terminal: `CORE/tN` as `status` prints it, or `tN`
+    /// of the core this runs in.
     Forget {
         terminal: String,
     },
@@ -76,7 +78,8 @@ fn run(action: Action) -> Result<()> {
             let _lock = store.lock()?;
             for r in store.records()? {
                 println!(
-                    "{}\t{}\t{}\t{}\t{}",
+                    "{}/{}\t{}\t{}\t{}\t{}",
+                    string(&r, "core_id"),
                     string(&r, "terminal"),
                     string(&r, "status"),
                     string(&r, "program"),
@@ -87,8 +90,12 @@ fn run(action: Action) -> Result<()> {
             Ok(())
         }
         Action::Forget { terminal } => {
+            let (core, terminal) = match terminal.split_once('/') {
+                Some((core, terminal)) => (core.to_owned(), terminal.to_owned()),
+                None => (runtime::core_id()?, terminal),
+            };
             let _lock = store.lock()?;
-            if let Some(mut r) = store.read(&terminal)? {
+            if let Some(mut r) = store.read(&core, &terminal)? {
                 runtime::close_record(&store, &mut r, "user disabled recovery")?;
             }
             Ok(())

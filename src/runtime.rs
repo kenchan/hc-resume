@@ -51,6 +51,9 @@ pub const ROOT_ENV: &str = "HC_RESUME_ROOT";
 pub fn root_token() -> Option<String> {
     env::var(ROOT_ENV).ok().filter(|s| !s.is_empty())
 }
+/// The core ID the recovery wrapper found, so a prompt can find the record
+/// without asking the core.
+pub const CORE_ENV: &str = "HC_RESUME_CORE";
 fn new_root_token() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -88,8 +91,8 @@ pub fn rpc(method: &str, params: Value) -> Result<Value> {
         .cloned()
         .ok_or_else(|| anyhow!("RPC result missing"))
 }
-fn core_id() -> Result<Value> {
-    Ok(rpc("server.status", json!({}))?["core"]["id"].clone())
+pub fn core_id() -> Result<String> {
+    Ok(text(&rpc("server.status", json!({}))?["core"], "id")?.to_owned())
 }
 pub struct Registration<'a> {
     pub terminal: &'a str,
@@ -111,6 +114,11 @@ pub fn register(cfg: &Value, store: &Store, request: Registration<'_>) -> Result
         fresh_start,
         harness,
     } = request;
+    // The record binds to the calling shell's root token, so it can only
+    // describe the terminal it runs in.
+    if env::var("HC_TERMINAL_ID").ok().as_deref() != Some(terminal) {
+        bail!("can only record the terminal this runs in");
+    }
     if let Some(home) = env::var_os(harness.home_env()) {
         if resolve_missing(Path::new(&home))?
             != resolve_missing(Path::new(text(cfg, &harness.home_key())?))?
@@ -135,8 +143,8 @@ pub fn register(cfg: &Value, store: &Store, request: Registration<'_>) -> Result
     let root = json!(root_token());
     let _lock = store.lock()?;
     let old = store
-        .read(terminal)?
-        .filter(|r| r["core_id"] == core && r["created_ms"] == t["created_ms"])
+        .read(&core, terminal)?
+        .filter(|r| r["created_ms"] == t["created_ms"])
         .unwrap_or(json!({}));
     // An agent this record still owns: same shell incarnation, no exit seen yet.
     let owner = matches!(old["status"].as_str(), Some("active" | "attempting"))
@@ -236,8 +244,15 @@ pub fn close_record(store: &Store, r: &mut Value, reason: &str) -> Result<()> {
 /// Pure decision for a prompt of the shell `root` after its foreground command
 /// ended. Only exit status 0 is evidence of a deliberate exit; any other status
 /// is remembered so later successful commands in the same shell cannot close it.
+/// A job stopped by Ctrl+Z (or by terminal I/O) also returns to the prompt,
+/// with 128 plus the stop signal; the agent has not ended.
 pub fn settle_record(r: &mut Value, root: &str, status: i32) -> Option<&'static str> {
-    if r["status"] != "active" || r["root"] != root || !r["agent_exit"].is_null() {
+    let stopped = [libc::SIGTSTP, libc::SIGTTIN, libc::SIGTTOU].map(|s| 128 + s);
+    if r["status"] != "active"
+        || r["root"] != root
+        || !r["agent_exit"].is_null()
+        || stopped.contains(&status)
+    {
         return None;
     }
     if status == 0 {
@@ -253,16 +268,19 @@ pub fn settle(store: &Store, status: i32) -> Result<()> {
     let Ok(terminal) = env::var("HC_TERMINAL_ID") else {
         return Ok(());
     };
-    let Some(root) = root_token() else {
+    let (Some(root), Ok(core)) = (root_token(), env::var(CORE_ENV)) else {
         return Ok(());
     };
     if token_pid(&root) != Some(std::os::unix::process::parent_id())
-        || store.path(&terminal).map(|p| !p.exists()).unwrap_or(true)
+        || store
+            .path(&core, &terminal)
+            .map(|p| !p.exists())
+            .unwrap_or(true)
     {
         return Ok(());
     }
     let _lock = store.lock()?;
-    let Some(mut r) = store.read(&terminal)? else {
+    let Some(mut r) = store.read(&core, &terminal)? else {
         return Ok(());
     };
     let before = r.clone();
@@ -293,11 +311,16 @@ fn select(cfg: &Value, store: &Store, terminal: &str, root: &str) -> Result<Opti
     }
     let t = published.ok_or_else(|| anyhow!("core has not published this recovery shell"))?;
     let core = core_id()?;
+    env::set_var(CORE_ENV, &core);
     let _lock = store.lock()?;
-    let Some(mut r) = store.read(terminal)? else {
+    // A stop that arrived while the lock waited must not consume the attempt.
+    if stopping() {
+        return Ok(None);
+    }
+    let Some(mut r) = store.read(&core, terminal)? else {
         return Ok(None);
     };
-    if !recovery_eligible(&r, &t, &core) {
+    if !recovery_eligible(&r, &t, &json!(core)) {
         return Ok(None);
     }
     record_harness(&r)?.transcript(
@@ -311,6 +334,9 @@ fn select(cfg: &Value, store: &Store, terminal: &str, root: &str) -> Result<Opti
     r["attempt_at"] = json!(now());
     r["root"] = json!(root);
     r["foreground"] = t["pid"].clone();
+    // The previous agent's exit belongs to the shell that saw it; the resumed
+    // agent is a new owner whose hooks and switches must be accepted.
+    r.as_object_mut().unwrap().remove("agent_exit");
     store.save(&r)?;
     Ok(Some(r))
 }
@@ -351,7 +377,7 @@ fn run_selected(cfg: &Value, store: &Store, terminal: &str, selected: &Value) ->
         if started.elapsed() >= next_update {
             let update = (|| -> Result<()> {
                 let _lock = store.lock()?;
-                if let Some(mut r) = store.read(terminal)? {
+                if let Some(mut r) = store.read(text(selected, "core_id")?, terminal)? {
                     if r["root"] == selected["root"]
                         && r["status"] == "attempting"
                         && started.elapsed().as_secs_f64() >= ATTEMPT_WINDOW_SECS
@@ -382,7 +408,7 @@ fn run_selected(cfg: &Value, store: &Store, terminal: &str, selected: &Value) ->
         return Ok(());
     }
     let _lock = store.lock()?;
-    if let Some(mut r) = store.read(terminal)? {
+    if let Some(mut r) = store.read(text(selected, "core_id")?, terminal)? {
         if r["root"] != selected["root"] || r["status"] == "closed" {
             return Ok(());
         }
@@ -418,6 +444,7 @@ pub fn shell(cfg: Result<Value>, store: &Store) -> Result<()> {
     signal(libc::SIGQUIT, noop as *const () as libc::sighandler_t);
     let root = new_root_token();
     env::set_var(ROOT_ENV, &root);
+    env::remove_var(CORE_ENV);
     let mut args = argv(&cfg["shell"]);
     // Recovery changes into the recorded working directory, so resolve a
     // relative shell path against the terminal's own directory first.

@@ -39,7 +39,16 @@ impl Store {
         }
         Ok(Lock(file))
     }
-    pub fn path(&self, id: &str) -> Result<PathBuf> {
+    /// Records live under their core's ID: each core numbers its terminals
+    /// from `t1`, and cores can share one state directory.
+    pub fn path(&self, core: &str, id: &str) -> Result<PathBuf> {
+        if core.is_empty()
+            || !core
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        {
+            bail!("invalid core ID");
+        }
         if !id.starts_with('t')
             || id.len() < 2
             || !id[1..]
@@ -48,10 +57,10 @@ impl Store {
         {
             bail!("only local terminal IDs are supported");
         }
-        Ok(self.dir.join(format!("{id}.json")))
+        Ok(self.dir.join(core).join(format!("{id}.json")))
     }
-    pub fn read(&self, id: &str) -> Result<Option<Value>> {
-        let path = self.path(id)?;
+    pub fn read(&self, core: &str, id: &str) -> Result<Option<Value>> {
+        let path = self.path(core, id)?;
         match read_json(&path) {
             Ok(v) => Ok(Some(v)),
             Err(e)
@@ -64,21 +73,28 @@ impl Store {
         }
     }
     pub fn save(&self, value: &Value) -> Result<()> {
-        atomic_write(
-            &self.path(text(value, "terminal")?)?,
-            &serde_json::to_vec_pretty(value)?,
-            0o600,
-        )
+        let path = self.path(text(value, "core_id")?, text(value, "terminal")?)?;
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::set_permissions(path.parent().unwrap(), fs::Permissions::from_mode(0o700))?;
+        atomic_write(&path, &serde_json::to_vec_pretty(value)?, 0o600)
     }
     pub fn records(&self) -> Result<Vec<Value>> {
-        let mut paths = fs::read_dir(&self.dir)?
-            .filter_map(|x| x.ok().map(|e| e.path()))
-            .filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with('t') && n.ends_with(".json"))
-            })
-            .collect::<Vec<_>>();
+        let mut paths = Vec::new();
+        for core in fs::read_dir(&self.dir)? {
+            let core = core?.path();
+            if !core.is_dir() {
+                continue;
+            }
+            paths.extend(
+                fs::read_dir(&core)?
+                    .filter_map(|x| x.ok().map(|e| e.path()))
+                    .filter(|p| {
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.starts_with('t') && n.ends_with(".json"))
+                    }),
+            );
+        }
         paths.sort();
         paths.iter().map(|p| read_json(p)).collect()
     }

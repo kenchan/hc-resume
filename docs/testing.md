@@ -15,15 +15,18 @@ terminal resume its record) and 6 `settle` cases (does a prompt of the root
 shell close a record). Production Rust tests cover transcripts, interactive argv, records without a harness,
 private atomic storage, installer preservation/idempotence/uninstall, shutdown signals, failed launch claims, failed resumed agents,
 settling through the real binary (only the shell whose PID is in the root
-token settles), and shell fallback. CLI tests use a private
+token settles, not a child shell with the same token), `record` refusing
+another terminal, stopped jobs, and shell fallback. CLI tests use a private
 fake Unix-socket core.
 
 `tests/regression.rs` uses a private fake core for nested harness ownership
-(a cross-harness child, and `claude -p` started by the owning Claude),
+(a cross-harness child, and `claude -p` started by the owning Claude), a
+resumed agent switching conversations after a previous signal exit,
 bookkeeping errors while an agent is live, and registering the same
 conversation after a failed recovery attempt (the record becomes active
 again). `tests/prompt_hook.rs` drives real shells with the `init` snippet
-through `openpty`: only status 0 closes a record, a later success does not
+through `openpty`: only status 0 closes a record, Ctrl+Z then `fg` and a
+deliberate exit closes it, a later success does not
 close a record kept after a signal, other prompt hooks running first cannot
 turn a signal into success, and a user-defined `codex` is never replaced. Two
 Rust installer regressions cover failed installation, interrupted uninstall,

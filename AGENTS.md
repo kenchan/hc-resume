@@ -25,7 +25,8 @@ intentional behavior change.
   and hc's API; no `/proc` or other OS-specific process inspection.
 - Bind records to hc's core ID, the terminal address and its `created_ms`, and
   the root token the recovery wrapper exports for its shell (`HC_RESUME_ROOT`).
-  PID or terminal-address equality alone is insufficient.
+  Store records under their core ID. PID or terminal-address equality alone is
+  insufficient.
 - Recover only kept terminals whose main interactive agent did not exit
   deliberately. Agents started inside another agent are out of scope; a
   cross-harness agent or a Claude started while the owner stays in the

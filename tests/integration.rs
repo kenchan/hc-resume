@@ -193,8 +193,18 @@ impl Core {
         self.hc(&["server", "start"]);
     }
 
+    fn core_id(&self) -> String {
+        let status: Value = serde_json::from_str(&self.hc(&["server", "status"])).unwrap();
+        status["core"]["id"].as_str().unwrap().into()
+    }
+
+    fn record_path(&self, terminal: &str) -> PathBuf {
+        self.base
+            .join(format!("records/{}/{terminal}.json", self.core_id()))
+    }
+
     fn record(&self, terminal: &str) -> Value {
-        read_json(&self.base.join(format!("records/{terminal}.json")))
+        read_json(&self.record_path(terminal))
     }
 }
 
@@ -261,7 +271,7 @@ fn recovers_exact_session_once(program: &str) {
         || core.foreground(&address).as_deref() == Some("bash"),
         String::new,
     );
-    let status: Value = serde_json::from_str(&core.hc(&["server", "status"])).unwrap();
+    let core_id = core.core_id();
     let store = Store {
         dir: base.join("records"),
     };
@@ -270,7 +280,7 @@ fn recovers_exact_session_once(program: &str) {
         store
             .save(&json!({
                 "version": 3, "program": program, "terminal": address, "status": "active",
-                "core_id": status["core"]["id"], "created_ms": t["created_ms"], "root": null,
+                "core_id": core_id, "created_ms": t["created_ms"], "root": null,
                 "session": SID, "cwd": base, "transcript": transcript,
             }))
             .unwrap();
@@ -281,7 +291,7 @@ fn recovers_exact_session_once(program: &str) {
     wait_for(
         "normal exit closed the record",
         10,
-        || store.read(&address).unwrap().unwrap()["status"] == "closed",
+        || store.read(&core_id, &address).unwrap().unwrap()["status"] == "closed",
         String::new,
     );
     let expected: Vec<&str> = if program == "claude" {
@@ -498,7 +508,7 @@ fn claude_hooks_record_and_recover_exact_sessions() {
             );
         } else {
             assert!(
-                !base.join(format!("records/{address}.json")).exists(),
+                !core.record_path(address).exists(),
                 "{name} must not be recorded: {rec}"
             );
         }

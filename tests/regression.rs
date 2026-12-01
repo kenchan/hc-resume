@@ -129,7 +129,7 @@ impl Fixture {
             .tempdir()
             .unwrap();
         let base = dir.path().to_path_buf();
-        fs::create_dir(base.join("records")).unwrap();
+        fs::create_dir_all(base.join("records/core")).unwrap();
         let transcript = base.join(format!("cx/sessions/{SID}.jsonl"));
         fs::create_dir_all(transcript.parent().unwrap()).unwrap();
         fs::write(
@@ -142,7 +142,7 @@ impl Fixture {
         fs::create_dir_all(claude.parent().unwrap()).unwrap();
         fs::write(&claude, json!({"sessionId":SID2,"cwd":base}).to_string()).unwrap();
         let f = Fixture {
-            record: base.join("records/t1.json"),
+            record: base.join("records/core/t1.json"),
             transcript,
             core: Core::start(&base.join("sock")),
             children: Vec::new(),
@@ -371,4 +371,42 @@ fn print_mode_claude_inside_claude_cannot_replace_its_record() {
     // foreground process is a new top-level agent.
     *f.core.foreground.lock().unwrap() = Some(1);
     assert_eq!(hook(&mut f, SID, "startup"), SID, "new top-level claude");
+}
+
+#[test]
+fn resumed_agent_can_switch_after_a_previous_signal_exit() {
+    let mut f = Fixture::new();
+    let b = f.base.clone();
+    f.seed();
+    let mut seeded = read(&f.record);
+    seeded["agent_exit"] = json!(143);
+    fs::write(&f.record, seeded.to_string()).unwrap();
+    f.core.wrapper.store(true, Ordering::SeqCst);
+    let switched = b.join(format!("cx/sessions/{SID2}.jsonl"));
+    fs::write(
+        &switched,
+        json!({"type":"session_meta","payload":{"id":SID2,"source":"cli","cwd":b}}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        b.join("switch.json"),
+        json!({"hook_event_name":"SessionStart","session_id":SID2,"transcript_path":switched,"cwd":b}).to_string(),
+    )
+    .unwrap();
+    f.script(
+        "codex",
+        "\"$RESUME_BIN\" hook --agent codex < \"$FIX/switch.json\"\ntouch \"$FIX/switched\"\nwhile [ ! -f \"$FIX/quit\" ]; do /bin/sleep .1; done\n",
+    );
+    let (shell, log) = f.spawn(&["shell"], None);
+    wait_for("resumed agent switched", || b.join("switched").exists());
+    let saved = read(&f.record);
+    assert_eq!(
+        saved["session"],
+        SID2,
+        "{}",
+        fs::read_to_string(&log).unwrap()
+    );
+    assert!(saved["agent_exit"].is_null());
+    fs::write(b.join("quit"), "").unwrap();
+    assert_eq!(f.wait_child(shell), 0);
 }

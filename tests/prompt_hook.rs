@@ -22,10 +22,12 @@ const SHELLS: &[(&str, &[&str])] = &[
     ("fish", &["fish", "--no-config", "-i"]),
 ];
 
-/// Writes the record an agent would leave: owned by the calling shell.
+/// Writes the record an agent would leave, owned by the calling shell, then
+/// optionally stops itself like Ctrl+Z before exiting with `$3`.
 const AGENT: &str = r#"#!/bin/sh
-printf '{"terminal":"t1","status":"active","session":"%s","root":"%s"}' \
+printf '{"core_id":"c1","terminal":"t1","status":"active","session":"%s","root":"%s"}' \
   "$2" "$HC_RESUME_ROOT" > "$1"
+[ "$4" = stop ] && kill -TSTP $$
 exit "$3"
 "#;
 
@@ -104,6 +106,7 @@ impl Pty {
             ("PATH", &path),
         ])
         .env("HC_RESUME_STATE", base.join("records"))
+        .env("HC_RESUME_CORE", "c1")
         .env("HOME", base);
         unsafe {
             cmd.pre_exec(|| {
@@ -175,9 +178,9 @@ fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
         .tempdir()
         .unwrap();
     let base = dir.path().to_path_buf();
-    fs::create_dir(base.join("records")).unwrap();
+    fs::create_dir_all(base.join("records/c1")).unwrap();
     fs::write(base.join("agent.sh"), AGENT).unwrap();
-    let record = base.join("records/t1.json");
+    let record = base.join("records/c1/t1.json");
     (dir, base, record)
 }
 
@@ -204,6 +207,16 @@ fn only_status_zero_closes_and_later_success_keeps_signal_exit() {
         assert_kept_after_signal(&record, shell.0);
 
         run_shell(shell, &base, &[], &[&format!("{agent} 0")]);
+        assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
+    }
+}
+
+#[test]
+fn a_stopped_agent_closes_only_when_it_exits_after_fg() {
+    for shell in installed_shells() {
+        let (_dir, base, record) = fixture();
+        let agent = format!("sh agent.sh {} {SID} 0 stop", record.display());
+        run_shell(shell, &base, &[], &[&agent, "fg"]);
         assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
     }
 }

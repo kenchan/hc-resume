@@ -45,10 +45,14 @@ the snippet does nothing. Inside hc it registers a hook (`fish_postexec`, zsh
 `precmd`, bash `PROMPT_COMMAND`) that passes the previous command's exit status
 to `hc-resume settle`. A record is closed only when its agent has exited, the
 status is 0, and the shell is the terminal's root shell that the recovery
-wrapper started for the terminal's current incarnation. The
-first non-zero status after an agent exits is remembered, so later successful
-commands do not close that record. Without the line, records are never closed
-automatically; recovery then resumes conversations you ended yourself.
+wrapper started for the terminal's current incarnation. A job stopped with
+Ctrl+Z has not exited. The first non-zero status after an agent exits is
+remembered, so later successful commands do not close that record.
+
+An agent resumed by the recovery wrapper is supervised by it, and the wrapper
+itself closes the record when that agent exits with status 0. Only agents you
+start from the shell need the line: without it their records are never closed
+automatically, and recovery then resumes conversations you ended yourself.
 
 Unless a `codex` function or alias already exists, the snippet also defines
 `codex` to add `--no-daemon` (not when `--no-daemon` or `--remote` is given).
