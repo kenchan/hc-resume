@@ -89,6 +89,7 @@ jobs:
           .github/scripts/build-release.sh "$TARGET"
           test -f "dist/release/hc-resume-$TAG-$TARGET.tar.gz" \
             || { echo "::error::Cargo.toml version does not match $TAG"; exit 1; }
+          git rev-parse HEAD > "dist/release/commit-$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.target }}
@@ -129,6 +130,17 @@ jobs:
             echo "::notice::$TAG is already published; leaving it as is"
             exit 0
           fi
+          # Both builds must come from one commit, and the tag must still point
+          # at it: a moved tag would otherwise publish mismatched binaries.
+          test "$(find . -maxdepth 1 -name 'commit-*' | wc -l)" -eq 2
+          built=$(sort -u commit-*)
+          [[ "$built" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Builds used different commits: $built"; exit 1; }
+          ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
+          read -r type tagged <<<"$ref"
+          if [[ "$type" == tag ]]; then
+            tagged=$(gh api "repos/$GH_REPO/git/tags/$tagged" --jq .object.sha)
+          fi
+          [[ "$tagged" == "$built" ]] || { echo "::error::$TAG points at $tagged, but the builds used $built"; exit 1; }
           gh release upload "$TAG" ./*.tar.gz SHA256SUMS --clobber
           prerelease=()
           [[ "$TAG" == v0.* ]] && prerelease=(--prerelease)

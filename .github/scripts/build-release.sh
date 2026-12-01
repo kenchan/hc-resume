@@ -62,17 +62,26 @@ For the listed alternatives this distribution uses the MIT option,
 plus Unicode-3.0 where required. All supplied license alternatives
 are preserved below for reference. Build-time crates are included too.
 EOF
+# Lists are built before their loops: a failure inside process substitution
+# would not stop the script and could leave notices incomplete.
+packages=$(jq -r '
+  ([.resolve.nodes[].id]) as $active
+  | [.packages[] | select(.id as $id | $active | index($id)) | select(.name != "hc-resume")]
+  | sort_by(.name, .version)[]
+  | [.name, .version, (.license // "none"), .manifest_path] | @tsv' <<<"$metadata")
+[[ -n $packages ]] || fail "no dependency crates found"
 crates=0
 while IFS=$'\t' read -r name crate_version expression manifest; do
   ok=
   for allowed in "${reviewed[@]}"; do [[ $expression == "$allowed" ]] && ok=1; done
   [[ -n $ok ]] || fail "review new license expression: $name: $expression"
   dir=$(dirname "$manifest")
+  all_files=$(find "$dir" -type f | sort)
   files=()
-  while IFS= read -r -d '' file; do
+  while IFS= read -r file; do
     base=${file##*/}; base=${base,,}
     case $base in license*|licence*|copying*|notice*) files+=("$file") ;; esac
-  done < <(find "$dir" -type f -print0 | sort -z)
+  done <<<"$all_files"
   (( ${#files[@]} )) || fail "missing license text: $name"
   if [[ $expression == *Unicode-3.0* ]]; then
     found=
@@ -88,11 +97,7 @@ while IFS=$'\t' read -r name crate_version expression manifest; do
     done
   } >>"$notices"
   crates=$((crates + 1))
-done < <(jq -r '
-  ([.resolve.nodes[].id]) as $active
-  | [.packages[] | select(.id as $id | $active | index($id)) | select(.name != "hc-resume")]
-  | sort_by(.name, .version)[]
-  | [.name, .version, (.license // "none"), .manifest_path] | @tsv' <<<"$metadata")
+done <<<"$packages"
 standard=$("$rustc" --print sysroot)/share/doc/rust/COPYRIGHT-library.html
 [[ -f $standard ]] || fail "Rust standard-library copyright notices are missing from the toolchain"
 cp "$standard" "$stage/RUST-STANDARD-LIBRARY-LICENSES.html"

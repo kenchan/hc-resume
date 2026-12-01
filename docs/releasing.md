@@ -24,7 +24,9 @@ built, tagged or uploaded from a developer machine.
 tagpr proposes a patch release by default. Add `tagpr:minor` or `tagpr:major`
 to the release pull request, or label merged pull requests `minor` or `major`,
 for a larger bump. A version edited directly in Cargo.toml on the release pull
-request takes precedence over labels.
+request takes precedence over labels; commit the matching Cargo.lock with it
+(`cargo update --workspace`), since tagpr does not rerun on the release branch
+and the `--locked` checks fail otherwise.
 
 The first release is v0.2.0: no tag exists yet, so tagpr starts from v0.0.0,
 finds no `0.0.0` to rewrite in Cargo.toml and keeps its 0.2.0. Its changelog
