@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.2.0](https://github.com/kenchan/hc-resume/commits/v0.2.0) - 2026-12-01
+
+- Replace the polling monitor with prompt hooks by @kenchan in https://github.com/kenchan/hc-resume/pull/1
+- Run the real-hc integration suite in CI by @kenchan in https://github.com/kenchan/hc-resume/pull/2
+- Retire the Python reference and prepare 0.2.0 by @kenchan in https://github.com/kenchan/hc-resume/pull/4
+- Drop backward-compatibility code before 1.0 by @kenchan in https://github.com/kenchan/hc-resume/pull/5
+- Port the Python tests to cargo test by @kenchan in https://github.com/kenchan/hc-resume/pull/6
+- Keep recovery from running executables from the recorded workspace by @kenchan in https://github.com/kenchan/hc-resume/pull/7
+- Release with tagpr and drop Python from the repository by @kenchan in https://github.com/kenchan/hc-resume/pull/8
+- Recover with hooks, the shell extension and hc's API only by @kenchan in https://github.com/kenchan/hc-resume/pull/10
+- Support macOS by @kenchan in https://github.com/kenchan/hc-resume/pull/11
+- Publish macOS release archives by @kenchan in https://github.com/kenchan/hc-resume/pull/12
+
 ## 0.1.0 — Initial public release (alpha)
 
 - Linux-native Rust runtime and installer for herdr-core kept terminals.
