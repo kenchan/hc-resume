@@ -4,12 +4,7 @@ use serde_json::{json, Value};
 use std::{
     fs::{self, File},
     io::{BufRead, BufReader, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        io::AsRawFd,
-        net::{UnixListener, UnixStream},
-        process::CommandExt,
-    },
+    os::unix::{fs::PermissionsExt, net::UnixListener, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -23,6 +18,8 @@ use std::{
 const BIN: &str = env!("CARGO_BIN_EXE_hc-resume");
 const SID: &str = "11111111-1111-4111-8111-111111111111";
 const SID2: &str = "22222222-2222-4222-8222-222222222222";
+/// The root token of the shell the fixture's processes run in.
+const ROOT: &str = "9-1";
 
 fn wait_for(what: &str, cond: impl Fn() -> bool) {
     let until = Instant::now() + Duration::from_secs(8);
@@ -36,27 +33,13 @@ fn read(path: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn peer_pid(stream: &UnixStream) -> u32 {
-    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut len,
-        )
-    };
-    assert_eq!(rc, 0);
-    cred.pid as u32
-}
-
-/// A terminal `t1` whose root is the first process that asks for it (or a
-/// preset PID), with the recovery wrapper or Codex in the foreground.
+/// A terminal `t1` whose root is the first hc-resume process the fixture
+/// spawns (or a preset PID), with the recovery wrapper or `argv` in the
+/// foreground.
 struct Core {
     root: Arc<Mutex<Option<u32>>>,
     wrapper: Arc<AtomicBool>,
+    argv: Arc<Mutex<Value>>,
     done: Arc<AtomicBool>,
     server: Option<thread::JoinHandle<()>>,
 }
@@ -67,8 +50,9 @@ impl Core {
         listener.set_nonblocking(true).unwrap();
         let root = Arc::new(Mutex::new(None));
         let wrapper = Arc::new(AtomicBool::new(false));
+        let argv = Arc::new(Mutex::new(json!(["codex"])));
         let done = Arc::new(AtomicBool::new(false));
-        let (r, w, d) = (root.clone(), wrapper.clone(), done.clone());
+        let (r, w, a, d) = (root.clone(), wrapper.clone(), argv.clone(), done.clone());
         let server = thread::spawn(move || {
             while !d.load(Ordering::SeqCst) {
                 let Ok((mut stream, _)) = listener.accept() else {
@@ -81,16 +65,18 @@ impl Core {
                     continue;
                 }
                 let request: Value = serde_json::from_str(&line).unwrap();
-                let pid = *r.lock().unwrap().get_or_insert(peer_pid(&stream));
-                let argv = if w.load(Ordering::SeqCst) {
+                let pid = r.lock().unwrap().unwrap_or(0);
+                let wrapped = w.load(Ordering::SeqCst);
+                let argv = if wrapped {
                     json!(["hc-resume", "shell"])
                 } else {
-                    json!(["codex"])
+                    a.lock().unwrap().clone()
                 };
-                let result = if request["method"] == "terminal.list" {
-                    json!({"terminals": []})
+                let fg = if wrapped { pid } else { pid + 1 };
+                let result = if request["method"] == "server.status" {
+                    json!({"core":{"id":"core"}})
                 } else {
-                    json!({"pid":pid,"foreground":{"pid":pid,"argv":argv},"address":"t1","keep":true,"state":"live","created_ms":123})
+                    json!({"pid":pid,"foreground":{"pid":fg,"argv":argv},"address":"t1","keep":true,"state":"live","created_ms":123})
                 };
                 let _ = writeln!(stream, "{}", json!({ "result": result }));
             }
@@ -98,6 +84,7 @@ impl Core {
         Core {
             root,
             wrapper,
+            argv,
             done,
             server: Some(server),
         }
@@ -141,7 +128,6 @@ impl Fixture {
         let claude = base.join(format!("cl/projects/test/{SID2}.jsonl"));
         fs::create_dir_all(claude.parent().unwrap()).unwrap();
         fs::write(&claude, json!({"sessionId":SID2,"cwd":base}).to_string()).unwrap();
-        fs::write(base.join("core.json"), r#"{"id":"core"}"#).unwrap();
         let f = Fixture {
             record: base.join("records/t1.json"),
             transcript,
@@ -154,7 +140,7 @@ impl Fixture {
         let b = &f.base;
         fs::write(
             b.join("config.json"),
-            json!({"socket":b.join("sock"),"core_state":b,"codex_home":b.join("cx"),"claude_home":b.join("cl"),"codex":b.join("codex"),"shell":[b.join("shell")]}).to_string(),
+            json!({"codex_home":b.join("cx"),"claude_home":b.join("cl"),"codex":b.join("codex"),"shell":[b.join("shell")]}).to_string(),
         )
         .unwrap();
         f
@@ -169,7 +155,7 @@ impl Fixture {
     fn seed(&self) {
         fs::write(
             &self.record,
-            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"program":"codex","status":"active","agent":"99999999:0","boot":"old","root":"9:1","cwd":self.base,"transcript":self.transcript}).to_string(),
+            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"program":"codex","status":"active","root":"9-1","cwd":self.base,"transcript":self.transcript}).to_string(),
         )
         .unwrap();
     }
@@ -193,6 +179,7 @@ impl Fixture {
             .env("RESUME_BIN", BIN)
             .env("HC_TERMINAL_ID", "t1")
             .env("HC_TERMINAL_SOCKET", b.join("sock"))
+            .env("HC_RESUME_ROOT", ROOT)
             .env("HC_RESUME_CONFIG", b.join("config.json"))
             .env("HC_RESUME_STATE", b.join("records"))
             .stdin(if payload.is_some() {
@@ -209,6 +196,7 @@ impl Fixture {
             });
         }
         let mut child = cmd.spawn().unwrap();
+        self.core.root.lock().unwrap().get_or_insert(child.id());
         if let Some(p) = payload {
             child
                 .stdin
@@ -298,11 +286,10 @@ fn cross_harness_child_cannot_replace_recovered_parent() {
 fn registration_after_failed_attempt_becomes_active() {
     let mut f = Fixture::new();
     *f.core.root.lock().unwrap() = Some(std::process::id());
-    let boot = hc_resume::runtime::boot_id().unwrap();
     for (age, expected) in [(60.0, "active"), (0.0, "attempting")] {
         fs::write(
             &f.record,
-            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"program":"codex","status":"attempting","attempt_boot":boot,"attempt_at":hc_resume::now() - age,"agent":"99999999:0","boot":boot,"root":"9:1","cwd":f.base,"transcript":f.transcript}).to_string(),
+            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"program":"codex","status":"attempting","attempt_root":ROOT,"attempt_at":hc_resume::now() - age,"root":ROOT,"cwd":f.base,"transcript":f.transcript}).to_string(),
         )
         .unwrap();
         let (register, _) = f.spawn(&["record", "t1", SID], None);
@@ -331,17 +318,6 @@ fn bookkeeping_failure_does_not_abandon_child() {
         .trim()
         .parse()
         .unwrap();
-    wait_for("agent recorded", || {
-        fs::read_to_string(&f.record)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .is_some_and(|r| {
-                r["agent"]
-                    .as_str()
-                    .unwrap_or("")
-                    .starts_with(&format!("{child}:"))
-            })
-    });
     let saved = fs::read_to_string(&f.record).unwrap();
     fs::write(&f.record, r#"{"incomplete":"#).unwrap();
     wait_for("supervision continued", || {
@@ -356,4 +332,26 @@ fn bookkeeping_failure_does_not_abandon_child() {
     fs::write(b.join("quit"), "").unwrap();
     assert_eq!(f.wait_child(shell), 0);
     assert_eq!(read(&f.record)["status"], "closed");
+}
+
+#[test]
+fn print_mode_claude_inside_claude_cannot_replace_its_record() {
+    let mut f = Fixture::new();
+    let b = f.base.clone();
+    *f.core.argv.lock().unwrap() = json!(["claude"]);
+    let transcript = |sid: &str| b.join(format!("cl/projects/test/{sid}.jsonl"));
+    fs::write(
+        transcript(SID),
+        json!({"sessionId":SID,"cwd":b}).to_string(),
+    )
+    .unwrap();
+    let hook = |f: &mut Fixture, sid: &str, source: &str| {
+        let payload = json!({"hook_event_name":"SessionStart","source":source,"session_id":sid,"transcript_path":transcript(sid),"cwd":b});
+        let (i, _) = f.spawn(&["hook", "--agent", "claude"], Some(payload));
+        assert_eq!(f.wait_child(i), 0);
+        read(&f.record)["session"].clone()
+    };
+    assert_eq!(hook(&mut f, SID, "startup"), SID);
+    assert_eq!(hook(&mut f, SID2, "startup"), SID, "nested claude -p");
+    assert_eq!(hook(&mut f, SID2, "clear"), SID2, "switch within the owner");
 }

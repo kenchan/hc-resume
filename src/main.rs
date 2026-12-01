@@ -116,12 +116,6 @@ fn run(action: Action) -> Result<()> {
             let state_root = env::var_os("XDG_STATE_HOME")
                 .map(PathBuf::from)
                 .unwrap_or(home.join(".local/state"));
-            let runtime =
-                env::var_os("XDG_RUNTIME_DIR")
-                    .map(PathBuf::from)
-                    .unwrap_or(PathBuf::from(format!("/run/user/{}", unsafe {
-                        libc::getuid()
-                    })));
             let binaries: BTreeMap<_, _> = [("codex", args.codex), ("claude", args.claude)]
                 .into_iter()
                 .filter_map(|(k, v)| v.map(|v| (k.into(), v)))
@@ -130,7 +124,6 @@ fn run(action: Action) -> Result<()> {
                 home,
                 config_root,
                 state_root: state_root.clone(),
-                runtime,
                 source: env::current_exe()?,
                 agents: args
                     .agents
@@ -204,6 +197,7 @@ fn run(action: Action) -> Result<()> {
                         transcript: None,
                         cwd: None,
                         hook: false,
+                        fresh_start: false,
                         harness: Harness::parse(&agent)?,
                     },
                 ),

@@ -11,13 +11,15 @@ agent installation is needed. After dependency download, tests run without
 network.
 
 `tests/spec/recovery.json` holds 9 `eligibility` cases (may a recreated
-terminal resume its record) and 8 `settle` cases (does a prompt close a
-record). Production Rust tests cover transcripts, interactive argv, records without a harness,
+terminal resume its record) and 6 `settle` cases (does a prompt of the root
+shell close a record). Production Rust tests cover transcripts, interactive argv, records without a harness,
 private atomic storage, installer preservation/idempotence/uninstall, shutdown signals, failed launch claims, failed resumed agents,
-settling through the real binary, and shell fallback. CLI tests use a private
+settling through the real binary (only the shell whose PID is in the root
+token settles), and shell fallback. CLI tests use a private
 fake Unix-socket core.
 
-`tests/regression.rs` uses a private fake core for nested harness ownership,
+`tests/regression.rs` uses a private fake core for nested harness ownership
+(a cross-harness child, and `claude -p` started by the owning Claude),
 bookkeeping errors while an agent is live, and registering the same
 conversation after a failed recovery attempt (the record becomes active
 again). `tests/prompt_hook.rs` drives real shells with the `init` snippet
@@ -38,13 +40,13 @@ history for its last version).
 create separate config/state/runtime directories and sockets; they never read
 production hooks, records or conversations. They test the binary Cargo builds,
 or the one at `HC_RESUME_BIN` (an absolute path, for example a release build).
-They also need `/usr/bin/node` and `cc`; simulated agents are shell scripts and
+They also need `node` on PATH and `cc`; simulated agents are shell scripts and
 node programs.
 
 - `*_recovers_exact_session_once`: exact Codex/Claude resume argv after core
   stop/start, stable terminal identity, Ctrl+C handling, normal exit, no repeat.
 - `claude_hooks_record_and_recover_exact_sessions`: actual hook subprocess/stdin
-  JSON, native/npm ancestry, simultaneous sessions, pending transcripts,
+  JSON, native/npm launchers, simultaneous sessions, pending transcripts,
   nested/print/non-kept exclusions, session switching and recovery-wrapper hooks.
 - `real_prompt_hook_settles_only_deliberate_exits`: kept terminals that run the recovery wrapper
   and bash with the `init` snippet; a status 0 exit closes its record, a signaled

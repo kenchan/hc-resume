@@ -1,6 +1,6 @@
 use hc_resume::{
     harness::{record_harness, Harness},
-    runtime::{fingerprint, is_ancestor, recovery_eligible, settle_record},
+    runtime::{recovery_eligible, settle_record},
     store::Store,
 };
 use serde_json::{json, Value};
@@ -14,13 +14,7 @@ fn shared_eligibility_spec() {
     let cases: Value = serde_json::from_str(include_str!("spec/recovery.json")).unwrap();
     for c in cases["eligibility"].as_array().unwrap() {
         assert_eq!(
-            recovery_eligible(
-                &c["record"],
-                &c["terminal"],
-                c["boot"].as_str().unwrap(),
-                c["root"].as_str().unwrap(),
-                &c["identity"]
-            ),
+            recovery_eligible(&c["record"], &c["terminal"], &c["identity"]),
             c["expected"].as_bool().unwrap(),
             "{}",
             c["name"]
@@ -34,9 +28,7 @@ fn settle_spec() {
         let mut r = c["record"].clone();
         if settle_record(
             &mut r,
-            c["boot"].as_str().unwrap(),
-            c["root"].as_str(),
-            c["alive"].as_bool().unwrap(),
+            c["root"].as_str().unwrap(),
             c["exit_status"].as_i64().unwrap() as i32,
         )
         .is_some()
@@ -74,14 +66,6 @@ fn private_atomic_store_and_local_ids() {
     }
     assert_eq!(store.records().unwrap(), vec![r]);
     assert!(store.read("t2").unwrap().is_none());
-}
-#[test]
-fn process_identity_includes_starttime() {
-    let me = std::process::id();
-    assert!(fingerprint(me).unwrap().starts_with(&format!("{me}:")));
-    assert!(is_ancestor(me, me));
-    assert!(fingerprint(u32::MAX).is_none());
-    assert!(!is_ancestor(u32::MAX, me));
 }
 #[test]
 fn harness_detection_and_exact_resume() {
@@ -224,6 +208,9 @@ fn inherited_codex_session_cannot_replace_parent_and_policies_are_adapter_owned(
     assert!(!Harness::Codex.accepts_hook(&payload, Some("other-thread")));
     assert!(Harness::Claude.accepts_hook(&payload, Some("inherited-codex-thread")));
     assert!(!Harness::Claude.accepts_hook(&json!({"hook_event_name":"Stop"}), None));
-    assert!(Harness::Claude.reject_nested());
-    assert!(!Harness::Codex.reject_nested());
+    for (source, fresh) in [("startup", true), ("resume", false), ("clear", false)] {
+        let payload = json!({"hook_event_name":"SessionStart","source":source});
+        assert_eq!(Harness::Claude.fresh_start(&payload), fresh, "{source}");
+    }
+    assert!(!Harness::Codex.fresh_start(&json!({"source":"startup"})));
 }

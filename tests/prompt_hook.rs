@@ -22,12 +22,10 @@ const SHELLS: &[(&str, &[&str])] = &[
     ("fish", &["fish", "--no-config", "-i"]),
 ];
 
-/// Writes the record an agent would leave: owned by the calling shell, with an
-/// agent fingerprint that is no longer alive once this script exits.
+/// Writes the record an agent would leave: owned by the calling shell.
 const AGENT: &str = r#"#!/bin/sh
-fp() { pid=$1; set -- $(sed 's/.*) //' "/proc/$pid/stat"); shift 19; echo "$pid:$1"; }
-printf '{"terminal":"t1","status":"active","session":"%s","boot":"%s","root":"%s","agent":"%s"}' \
-  "$2" "$(cat /proc/sys/kernel/random/boot_id)" "$(fp "$PPID")" "$(fp $$)" > "$1"
+printf '{"terminal":"t1","status":"active","session":"%s","root":"%s"}' \
+  "$2" "$HC_RESUME_ROOT" > "$1"
 exit "$3"
 "#;
 
@@ -73,8 +71,8 @@ impl Pty {
                 &mut master,
                 &mut slave,
                 std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
             )
         };
         assert_eq!(rc, 0, "openpty: {}", std::io::Error::last_os_error());
@@ -109,7 +107,7 @@ impl Pty {
         .env("HOME", base);
         unsafe {
             cmd.pre_exec(|| {
-                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -141,10 +139,15 @@ impl Drop for Pty {
     }
 }
 
-/// Types `before`, the `init` snippet, then `lines` into `shell`, and waits
-/// until every line has run.
+/// Types the root token the recovery wrapper would export, `before`, the
+/// `init` snippet, then `lines` into `shell`, and waits until every line has run.
 fn run_shell(shell: (&str, &[&str]), base: &Path, before: &[&str], lines: &[&str]) {
     let (name, argv) = shell;
+    let root = if name == "fish" {
+        "set -gx HC_RESUME_ROOT $fish_pid-1"
+    } else {
+        "export HC_RESUME_ROOT=$$-1"
+    };
     let init = if name == "fish" {
         format!("{BIN} init fish | source")
     } else {
@@ -153,9 +156,9 @@ fn run_shell(shell: (&str, &[&str]), base: &Path, before: &[&str], lines: &[&str
     let done = base.join("done");
     let _ = fs::remove_file(&done);
     let mut pty = Pty::spawn(argv, base);
-    let script = before
-        .iter()
-        .copied()
+    let script = [root]
+        .into_iter()
+        .chain(before.iter().copied())
         .chain([init.as_str()])
         .chain(lines.iter().copied())
         .chain(["touch done"]);

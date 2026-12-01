@@ -41,15 +41,18 @@ impl Harness {
             Self::Claude => "settings.json",
         }
     }
-    pub fn reject_nested(self) -> bool {
-        self == Self::Claude
+    /// Claude reports `startup` for a new process and `resume`, `clear` or
+    /// `compact` for a switch within one. Codex's nested sessions are told
+    /// apart by `accepts_hook` and transcript metadata instead.
+    pub fn fresh_start(self, payload: &Value) -> bool {
+        self == Self::Claude && payload["source"] == "startup"
     }
     pub fn accepts_hook(self, payload: &Value, inherited: Option<&str>) -> bool {
         payload["hook_event_name"] == "SessionStart"
             && (self != Self::Codex
                 || inherited.is_none_or(|id| id.is_empty() || payload["session_id"] == id))
     }
-    pub fn owns(self, argv: &[String]) -> bool {
+    fn owns(self, argv: &[String]) -> bool {
         let name = argv.first().map(|s| basename(s)).unwrap_or("");
         name == self.name()
             || (self == Self::Claude

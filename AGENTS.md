@@ -21,10 +21,15 @@ intentional behavior change.
 
 - Resume a validated exact conversation ID, never the latest conversation in a
   directory. Build argv directly; records must not supply executable commands.
-- Bind records to core/terminal identity and boot/process fingerprints. PID or
-  terminal-address equality alone is insufficient.
-- A nested harness must not replace its parent's recovery record. Legitimate
-  conversation switches within the owning agent must continue to work.
+- Use only agent hooks, the shell extension (`init` snippet, recovery wrapper)
+  and hc's API; no `/proc` or other OS-specific process inspection.
+- Bind records to hc's core ID, the terminal address and its `created_ms`, and
+  the root token the recovery wrapper exports for its shell (`HC_RESUME_ROOT`).
+  PID or terminal-address equality alone is insufficient.
+- Recover only kept terminals whose main interactive agent did not exit
+  deliberately. Agents started inside another agent are out of scope; a
+  cross-harness agent or a newly started Claude must not replace the owner's
+  record, while conversation switches within the owning agent continue to work.
 - Claim an attempt durably before launching. Do not introduce unbounded retries.
 - Close a record only on evidence of a deliberate exit: exit status 0 seen by
   the prompt hook or by the recovery wrapper. Decide once per agent exit; a
@@ -53,7 +58,7 @@ Choose checks for the behavior affected:
 | Recovery, hooks or process lifecycle with real hc | `HC_BIN=/path/to/hc make integration` |
 
 Integration tests (`tests/integration.rs`, ignored by plain `cargo test`) use
-isolated cores and simulated agents, and require `/usr/bin/node`. See [testing details](docs/testing.md).
+isolated cores and simulated agents, and require `node` on PATH. See [testing details](docs/testing.md).
 Add the smallest regression that distinguishes a bug from correct behavior;
 combine related scenarios when clear. Avoid tests that mirror implementation
 or enumerate unrelated combinations. Documentation-only edits need no runtime

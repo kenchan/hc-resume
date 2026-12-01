@@ -1,13 +1,13 @@
 # Adding an agent harness
 
-`src/runtime.rs` owns process ancestry, terminal identity, settling and recovery
+`src/runtime.rs` owns terminal identity, settling and recovery
 claiming. `src/store.rs` owns durable persistence. `src/harness.rs` owns the
 explicit `Harness` enum and its behavior. No record can load an external module
 or provide a command to execute.
 
 Add a variant and implement its parse/name, config-home mapping, hook filename,
 process ownership, interactive-mode detection, transcript validation, exact
-resume argv, hook filtering and nested-process policy. `reject_nested()` and
+resume argv, hook filtering and nested-process policy. `fresh_start()` and
 `accepts_hook()` keep these policies out of the recovery engine. Add the name
 to the CLI's default install list and harness listing when appropriate.
 

@@ -150,8 +150,13 @@ hc release on Linux x86_64. Details are in [testing](docs/testing.md).
   a terminal whose program exited with a code, so its record is simply unused.
 - A recovery that fails, or is interrupted within its first 30 seconds, remains
   `attempting` instead of looping. Manually resume and record it again if needed.
-- Hooks must run in the right terminal's process tree. Ambiguous daemon or
-  nested-worker associations are rejected; inspect `hc-resume status`.
+- A hook is accepted only while hc reports its terminal as live and kept with
+  that agent (or the recovery wrapper resuming it) in the foreground. A newly
+  started Claude, such as `claude -p` from the owner's tools, cannot replace the
+  owner's record; other agents started inside an agent are not tracked.
+  Inspect `hc-resume status`.
+- Only the root shell started by the recovery wrapper settles records, so
+  terminals created before installation never close theirs automatically.
 - A new session must be recorded before a crash. No reliable session ID can be
   reconstructed from hc alone if the hook never ran.
 - Transcript formats are upstream implementation details and can change.

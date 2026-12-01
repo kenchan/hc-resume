@@ -17,6 +17,7 @@ const SID: &str = "11111111-1111-1111-1111-111111111111";
 struct Fixture {
     _dir: tempfile::TempDir,
     cfg: std::path::PathBuf,
+    socket: std::path::PathBuf,
     store: Store,
     root: Arc<AtomicU32>,
     done: Arc<AtomicBool>,
@@ -35,9 +36,6 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path();
         let socket = base.join("core.sock");
-        let core = base.join("core");
-        fs::create_dir(&core).unwrap();
-        fs::write(core.join("core.json"), "{\"id\":\"test-core\"}").unwrap();
         let sessions = base.join("sessions");
         fs::create_dir(&sessions).unwrap();
         let transcript = sessions.join(format!("{SID}.jsonl"));
@@ -47,18 +45,29 @@ impl Fixture {
         )
         .unwrap();
         let agent = base.join("codex");
-        fs::write(&agent, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        fs::write(
+            &agent,
+            format!(
+                "#!/bin/sh\ntouch {}/launched\nexec sleep 60\n",
+                base.display()
+            ),
+        )
+        .unwrap();
         fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
         let cfg = base.join("config.json");
-        fs::write(&cfg,json!({"socket":socket,"core_state":core,"codex":agent,"codex_home":base,"shell":["/bin/true"]}).to_string()).unwrap();
+        fs::write(
+            &cfg,
+            json!({"codex":agent,"codex_home":base,"shell":["/usr/bin/true"]}).to_string(),
+        )
+        .unwrap();
         let store = Store {
             dir: base.join("records"),
         };
         {
             let _l = store.lock().unwrap();
-            store.save(&json!({"version":2,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"boot":"old-boot","root":"1:1","agent":"99999999:0"})).unwrap();
+            store.save(&json!({"version":3,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"root":"1-1"})).unwrap();
         }
-        let listener = UnixListener::bind(socket).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
         let root = Arc::new(AtomicU32::new(0));
         let done = Arc::new(AtomicBool::new(false));
@@ -72,11 +81,17 @@ impl Fixture {
                             .read_line(&mut line)
                             .unwrap();
                         let request: Value = serde_json::from_str(&line).unwrap();
-                        assert_eq!(request["method"], "terminal.get");
+                        let result = match request["method"].as_str() {
+                            Some("server.status") => json!({"core":{"id":"test-core"}}),
+                            Some("terminal.get") => {
+                                json!({"address":"t1","pid":p.load(Ordering::SeqCst),"created_ms":1,"keep":true,"state":"live"})
+                            }
+                            other => panic!("unexpected method {other:?}"),
+                        };
                         let _ = writeln!(
                             stream,
                             "{}",
-                            json!({"jsonrpc":"2.0","id":1,"result":{"address":"t1","pid":p.load(Ordering::SeqCst),"created_ms":1,"keep":true,"state":"live"}})
+                            json!({"jsonrpc":"2.0","id":1,"result":result})
                         );
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -89,6 +104,7 @@ impl Fixture {
         Self {
             _dir: dir,
             cfg,
+            socket,
             store,
             root,
             done,
@@ -96,12 +112,11 @@ impl Fixture {
         }
     }
     fn command(&self) -> Command {
-        let cfg = read_json(&self.cfg).unwrap();
         let mut c = Command::new(BIN);
         c.env("HC_RESUME_CONFIG", &self.cfg)
             .env("HC_RESUME_STATE", &self.store.dir)
             .env("HC_TERMINAL_ID", "t1")
-            .env("HC_TERMINAL_SOCKET", cfg["socket"].as_str().unwrap())
+            .env("HC_TERMINAL_SOCKET", &self.socket)
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         c
@@ -126,12 +141,7 @@ fn wait(mut check: impl FnMut() -> bool) {
 fn shutdown_preserves_attempt_and_exits_by_signal() {
     let f = Fixture::new();
     let mut child = f.spawn();
-    wait(|| {
-        f.store
-            .read("t1")
-            .unwrap()
-            .is_some_and(|r| r["status"] == "attempting" && r["agent"] != "99999999:0")
-    });
+    wait(|| f.cfg.parent().unwrap().join("launched").exists());
     unsafe {
         libc::kill(child.id() as i32, libc::SIGTERM);
     }
@@ -211,32 +221,37 @@ fn resumed_agent_failure_keeps_record_without_retry() {
     );
 }
 #[test]
-fn settle_closes_only_on_first_prompt_after_deliberate_exit() {
+fn only_the_root_shell_settles_on_its_first_prompt_after_deliberate_exit() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store {
         dir: dir.path().join("records"),
     };
-    let me = hc_resume::runtime::fingerprint(std::process::id()).unwrap();
-    let boot = hc_resume::runtime::boot_id().unwrap();
+    // settle's parent is this test process, standing in for the root shell.
+    let root = format!("{}-1", std::process::id());
     let seed = || {
         let _l = store.lock().unwrap();
         store
-            .save(&json!({"terminal":"t1","status":"active","session":SID,"boot":boot,"root":me,"agent":"99999999:0"}))
+            .save(&json!({"terminal":"t1","status":"active","session":SID,"root":root}))
             .unwrap();
     };
-    let settle = |status: &str| {
+    let settle = |status: &str, token: &str| {
         let out = Command::new(BIN)
             .args(["settle", "--status", status])
             .env("HC_RESUME_STATE", &store.dir)
             .env("HC_TERMINAL_ID", "t1")
+            .env("HC_RESUME_ROOT", token)
             .output()
             .unwrap();
         assert!(out.status.success() && out.stdout.is_empty());
         store.read("t1").unwrap().unwrap()
     };
     seed();
-    assert_eq!(settle("143")["agent_exit"], 143);
-    assert_eq!(settle("0")["status"], "active");
+    assert_eq!(settle("143", &root)["agent_exit"], 143);
+    assert_eq!(settle("0", &root)["status"], "active");
     seed();
-    assert_eq!(settle("0")["status"], "closed");
+    // A shell beneath the live agent inherits the token but is not its owner.
+    let descendant = settle("0", &root.replacen(&std::process::id().to_string(), "1", 1));
+    assert_eq!(descendant["status"], "active");
+    assert!(descendant["agent_exit"].is_null());
+    assert_eq!(settle("0", &root)["status"], "closed");
 }

@@ -5,7 +5,7 @@ not create backups or directories. No service is installed. The installer never
 reboots the host. To upgrade from 0.1.0, run its `hc-resume uninstall` first,
 then install this version.
 
-Paths follow `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR`; defaults
+Paths follow `XDG_CONFIG_HOME` and `XDG_STATE_HOME`; defaults
 are the usual user directories. Agent configuration directories follow
 `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when initially configured. Existing
 hc-resume configuration values are preserved on reinstall.
@@ -44,7 +44,8 @@ The installer never edits shell configuration. Outside hc (no `HC_TERMINAL_ID`)
 the snippet does nothing. Inside hc it registers a hook (`fish_postexec`, zsh
 `precmd`, bash `PROMPT_COMMAND`) that passes the previous command's exit status
 to `hc-resume settle`. A record is closed only when its agent has exited, the
-status is 0, and the shell is the terminal's root shell in the same boot. The
+status is 0, and the shell is the terminal's root shell that the recovery
+wrapper started for the terminal's current incarnation. The
 first non-zero status after an agent exits is remembered, so later successful
 commands do not close that record. Without the line, records are never closed
 automatically; recovery then resumes conversations you ended yourself.
@@ -52,7 +53,8 @@ automatically; recovery then resumes conversations you ended yourself.
 Unless a `codex` function or alias already exists, the snippet also defines
 `codex` to add `--no-daemon` (not when `--no-daemon` or `--remote` is given).
 Pass `--no-codex` to `init` to omit it. Codex run through its shared daemon
-executes hooks outside the terminal; those registrations are rejected.
+executes hooks with the environment of whichever terminal started the daemon,
+so they can be attributed to the wrong terminal; keep `--no-daemon`.
 
 ## Custom shells
 
