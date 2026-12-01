@@ -33,7 +33,6 @@ Files are written with atomic replacement and file/directory `fsync`.
 ## Status and requirements
 
 **Alpha. Linux only**, herdr-core, and fish, zsh or bash for the prompt hook.
-The runtime and tests are Rust; Python is only used to build releases.
 Building requires Rust 1.100 or newer. Tests have run with hc 0.1.18;
 run the integration suite when using a different hc version.
 

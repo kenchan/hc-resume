@@ -1,0 +1,147 @@
+name: tagpr
+
+# tagpr keeps a release pull request open for the unreleased changes on main.
+# Merging it makes tagpr tag the merge commit and create a draft GitHub
+# Release; `build` packages both architectures from that tag and `publish`
+# attaches the archives to the draft before publishing it.
+#
+# A tag pushed with GITHUB_TOKEN does not trigger `on: push: tags` workflows,
+# so the release is built in this workflow. Dispatch it with an existing tag
+# to finish a release left as a draft; the tagpr job is skipped then.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and publish (e.g. v1.2.3)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: tagpr
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  tagpr:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      tag: ${{ steps.tagpr.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # For tagpr.postVersionCommand (cargo update --workspace).
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+        with:
+          toolchain: 1.100.0
+      - id: tagpr
+        uses: Songmu/tagpr@047aec4b6c0ce166f52958b5a97f5a3d927fd65b # v1.22.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  build:
+    needs: tagpr
+    if: >-
+      !cancelled() && !failure()
+      && (needs.tagpr.outputs.tag != '' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ needs.tagpr.outputs.tag || inputs.tag }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Validate the tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid tag: $TAG"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+      # CI runs only on x86_64, so this is the only test run on ARM64.
+      - name: Install shells for the prompt-hook regressions
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
+      - run: make check
+      - name: Build, check and package the archive
+        run: |
+          .github/scripts/build-release.sh "$TARGET"
+          test -f "dist/release/hc-resume-$TAG-$TARGET.tar.gz" \
+            || { echo "::error::Cargo.toml version does not match $TAG"; exit 1; }
+          git rev-parse HEAD > "dist/release/commit-$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [tagpr, build]
+    if: >-
+      !cancelled() && !failure()
+      && (needs.tagpr.outputs.tag != '' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      # Assets are attached to tagpr's draft and only then published, so a
+      # failed upload never leaves a public release with missing archives.
+      - name: Upload assets and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.tagpr.outputs.tag || inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid tag: $TAG"; exit 1; }
+          cd release
+          test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 2
+          test "$(find . -maxdepth 1 -name '*.sha256' | wc -l)" -eq 2
+          cat ./*.sha256 > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          if [[ "$draft" == false ]]; then
+            echo "::notice::$TAG is already published; leaving it as is"
+            exit 0
+          fi
+          # Both builds must come from one commit, and the tag must still point
+          # at it: a moved tag would otherwise publish mismatched binaries.
+          test "$(find . -maxdepth 1 -name 'commit-*' | wc -l)" -eq 2
+          built=$(sort -u commit-*)
+          [[ "$built" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Builds used different commits: $built"; exit 1; }
+          ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
+          read -r type tagged <<<"$ref"
+          if [[ "$type" == tag ]]; then
+            tagged=$(gh api "repos/$GH_REPO/git/tags/$tagged" --jq .object.sha)
+          fi
+          [[ "$tagged" == "$built" ]] || { echo "::error::$TAG points at $tagged, but the builds used $built"; exit 1; }
+          gh release upload "$TAG" ./*.tar.gz SHA256SUMS --clobber
+          prerelease=()
+          [[ "$TAG" == v0.* ]] && prerelease=(--prerelease)
+          gh release edit "$TAG" --draft=false "${prerelease[@]}"

@@ -1,8 +1,7 @@
 # Contributing
 
-Use Rust 1.100+ on Linux, with rustfmt and Clippy; `make release` also needs
-Python 3.11+. Start with `make check`; no account,
-agent CLI or live hc is needed. Unix sockets and local process signals must be
+Use Rust 1.100+ on Linux, with rustfmt and Clippy. Start with `make check`; no
+account, agent CLI or live hc is needed. Unix sockets and local process signals must be
 available to the test process.
 
 For a behavior change, add a test that distinguishes correct recovery from a
@@ -24,7 +23,6 @@ Before sending a change:
 ```sh
 make check
 HC_BIN=/path/to/hc make integration
-make release
 ```
 
 Describe the user-visible behavior, the regression covered, and tests actually

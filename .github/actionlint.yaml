@@ -1,0 +1,6 @@
+# actionlint 1.7.12 does not know GitHub's documented concurrency `queue` key
+# yet (rhysd/actionlint#657); ignore only that diagnostic.
+paths:
+  .github/workflows/tagpr.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

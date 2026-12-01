@@ -1,5 +1,4 @@
-.PHONY: test integration check release
-PYTHON ?= python3
+.PHONY: test integration check
 CARGO ?= cargo
 
 test:
@@ -11,6 +10,3 @@ integration:
 check: test
 	$(CARGO) fmt --check
 	$(CARGO) clippy --locked --all-targets -- -D warnings
-
-release:
-	$(PYTHON) scripts/build-release.py --cargo "$(CARGO)"

@@ -1,0 +1,10 @@
+# tagpr configuration (git config format); see https://github.com/Songmu/tagpr
+# postVersionCommand, not command: Cargo.lock can only follow the new version
+# after tagpr has rewritten Cargo.toml.
+[tagpr]
+	vPrefix = true
+	releaseBranch = main
+	versionFile = Cargo.toml
+	postVersionCommand = cargo update --workspace
+	release = draft
+	changelog = true

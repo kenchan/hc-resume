@@ -16,7 +16,7 @@ OSの停止、端末の消失では記録を残します。coreがkept端末を�
 ## ビルド・導入
 
 Linux、herdr-core、プロンプトのフック用にfish・zsh・bashのいずれかが必要です。ビルドはRust 1.100以上。
-実行時にPythonは不要です。まだalpha版です。
+まだalpha版です。
 
 ```sh
 cargo build --release --locked

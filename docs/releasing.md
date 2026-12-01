@@ -1,46 +1,88 @@
 # Releasing
 
-The first public version is 0.1.0. Internal development version labels are not
-public release history.
+Releases are made with [tagpr](https://github.com/Songmu/tagpr). Nothing is
+built, tagged or uploaded from a developer machine.
 
-1. Set Cargo.toml and the hc-resume entry in Cargo.lock to the release version.
-   Update CHANGELOG.md and docs/release-notes.md.
-2. Run `make check` and the isolated `HC_BIN=/path/to/hc make integration`.
-   For the first release, confirm the latest fixes survive a real Codex reboot
-   and that a clean user can install/uninstall using the documented procedure.
-3. Commit the intended source/docs/workflow files and push the branch. Confirm
-   hosted CI succeeds. Optionally dispatch **Release** on that branch: it builds
-   both architectures and saves artifacts without creating a GitHub Release.
-4. Push the matching tag (for example `v0.2.0`). The Release workflow checks
-   the tag against Cargo.toml, runs the existing checks on native x86_64 and ARM64
-   runners, builds both binaries, smoke-tests packaged archives, and publishes
-   an alpha GitHub Release with SHA256SUMS. It requires no personal access token.
+## Flow
 
-Builds use Rust 1.100.0, Cargo.lock and Ubuntu 22.04 runners. Published binaries
-are GNU/glibc builds intended for Ubuntu 22.04 or newer compatible distributions;
-for older libc or other Linux distributions, build from source. This does not
-claim bit-for-bit reproducible builds. BUILD.json records the source commit and
-build host libc. Each archive includes only an explicit list of binary/docs/license
-files, never recovery records, hooks, credentials or development artifacts.
+1. Every push to `main` runs `.github/workflows/tagpr.yml`. tagpr opens or
+   updates a release pull request that bumps the version in Cargo.toml (and
+   Cargo.lock through `cargo update --workspace`) and adds an entry generated
+   from the merged pull requests to CHANGELOG.md.
+2. Approve the pending CI runs on the release pull request. It is created with
+   `GITHUB_TOKEN`, so its `pull_request` workflows wait for approval from a
+   user with write access. The required `unit` and `integration` checks must
+   pass before it can be merged.
+3. Review the proposed version and the changelog entry, then merge. tagpr
+   tags the merge commit and creates a draft GitHub Release with the generated
+   notes. The same workflow then builds and tests both architectures from the
+   tag, attaches the archives and `SHA256SUMS` to the draft, and publishes it.
+   Versions below 1.0 are marked pre-release.
 
-Local archive smoke test (run on the corresponding architecture):
+## Choosing the version
 
-```sh
-make release
-python3 scripts/package-release.py --target aarch64-unknown-linux-gnu --tag v0.2.0
-```
+tagpr proposes a patch release by default. Add `tagpr:minor` or `tagpr:major`
+to the release pull request, or label merged pull requests `minor` or `major`,
+for a larger bump. A version edited directly in Cargo.toml on the release pull
+request takes precedence over labels; commit the matching Cargo.lock with it
+(`cargo update --workspace`), since tagpr does not rerun on the release branch
+and the `--locked` checks fail otherwise.
 
-Local archives reflect the local machine's libc; they are not substitutes for
-the official runner-built assets. Old Python wheels in ignored `dist/` are not
-release inputs. The workflow uploads only `dist/release/` from a clean checkout.
+The first release is v0.2.0: no tag exists yet, so tagpr starts from v0.0.0,
+finds no `0.0.0` to rewrite in Cargo.toml and keeps its 0.2.0. Its changelog
+entry covers every pull request since the first commit. Confirm the release
+pull request proposes v0.2.0 before merging it.
 
-The initial release is alpha: actual Claude validation and more Linux variants
-can follow without expanding the first release's test matrix. macOS, crates.io
-publication, package-manager integration and signing/attestations are not part
-of this initial workflow.
+## Recovery
 
-Release builds remap compiler paths to generic `/build/` paths. Packaging rejects
-binaries containing the current builder's home or checkout path. It collects
-the locked Linux dependency license/notice texts and the Rust standard-library
-copyright document. New/unreviewed crate license expressions fail packaging
-until their terms and accompanying texts have been reviewed.
+If `build` or `publish` fails after tagging, the release stays a draft. Re-run
+the failed jobs, or run the **tagpr** workflow manually with the tag (for
+example `v0.2.0`): a manual run skips tagpr, builds that tag and publishes its
+draft. A release that is already published is left as is. Never move a
+published tag; release a fix under the next version instead.
+
+## Repository settings
+
+- **Settings > Actions > General > Workflow permissions**: keep the default
+  read-only, and enable "Allow GitHub Actions to create and approve pull
+  requests" so tagpr can open the release pull request.
+- **Branch protection on `main`**: require the `unit` and `integration`
+  checks.
+
+The workflow uses only `GITHUB_TOKEN`, without a GitHub App or personal access
+token. Its default permissions are empty; only the tagpr job may write
+contents and pull requests, and only the publish job may write releases.
+Actions are pinned by commit SHA. Runs are queued, never cancelled, so a merge
+during a release waits for it.
+
+## What the build guarantees
+
+`.github/scripts/build-release.sh <target>` builds and packages one archive on
+a host of that architecture. The `package` job in the Tests workflow runs it on
+every push and pull request without publishing.
+
+- Builds with Rust 1.100.0 and Cargo.lock, remapping the home, Cargo home and
+  checkout directories to generic `/build/` paths, then rejects a binary that
+  still contains any of those three paths. This does not cover every possible
+  secret.
+- Checks the ELF architecture, `--version` against Cargo.toml and `--help`. The
+  release workflow also requires the archive version to match the tag.
+- Collects the license and notice texts of every locked crate built for the
+  target, plus the Rust standard-library copyright document. A crate license
+  expression outside the reviewed list, or a crate without license text, fails
+  the build: review the new terms and their accompanying texts before adding
+  the expression to the list.
+- Archives only an explicit list of binary, documentation and license files
+  with normalized owners and modes, never recovery records, hooks, credentials
+  or development artifacts, and smoke-tests the extracted binary. BUILD.json
+  records the version, target, source commit and build host libc.
+
+Published binaries are GNU/glibc builds from Ubuntu 22.04 runners, intended for
+Ubuntu 22.04 or newer compatible distributions; for older libc or other Linux
+distributions, build from source. Builds are not claimed to be bit-for-bit
+reproducible. macOS, crates.io publication, package managers and
+signing/attestations are not part of this workflow.
+
+The script also runs locally on Linux (it needs `jq`) and writes to
+`dist/release/`, but local archives reflect the local libc and are not release
+assets.

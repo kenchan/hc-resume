@@ -28,7 +28,7 @@ The installer creates:
 
 Build with `cargo build --release --locked`, then use
 `./target/release/hc-resume install --dry-run` and
-`./target/release/hc-resume install`. Runtime needs no Python.
+`./target/release/hc-resume install`.
 
 ## Prompt hook
 
