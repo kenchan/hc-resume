@@ -141,7 +141,8 @@ cases in `tests/spec/recovery.json`. Follow
 
 GitHub Actions runs Rust tests, fmt, Clippy, the process regressions and the
 real-hc integration suite against pinned, checksummed hc releases on Linux
-x86_64 and macOS ARM64, plus a Linux release build. Details are in [testing](docs/testing.md).
+x86_64 and macOS ARM64. Release archives are built only by the release
+workflow. Details are in [testing](docs/testing.md).
 
 ## Important limits
 

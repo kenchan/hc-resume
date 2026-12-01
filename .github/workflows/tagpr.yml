@@ -102,7 +102,7 @@ jobs:
             || { echo "::error::Cargo.toml version does not match $TAG"; exit 1; }
           stem="hc-resume-$TAG-$TARGET"
           mkdir -p "dist/$stem"
-          cp "$bin" LICENSE README.md README.ja.md "dist/$stem/"
+          cp "$bin" LICENSE "dist/$stem/"
           tar -C dist -czf "dist/$stem.tar.gz" "$stem"
           (cd dist && shasum -a 256 "$stem.tar.gz" > "$stem.tar.gz.sha256")
           git rev-parse HEAD > "dist/commit-$TARGET"

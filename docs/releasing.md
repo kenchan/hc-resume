@@ -62,8 +62,8 @@ during a release waits for it.
 Each build job checks out the tag, runs `make check`, builds with
 `cargo build --release --locked` for its target on a runner of that OS and
 architecture, and requires `hc-resume --version` to match the tag. The archive
-`hc-resume-<tag>-<target>.tar.gz` contains the binary, LICENSE and the two
-READMEs in one directory, with a `.sha256` file beside it. Release builds are
+`hc-resume-<tag>-<target>.tar.gz` contains the binary and LICENSE in one
+directory, with a `.sha256` file beside it; the documentation stays on GitHub. Release builds are
 not dry-run in the Tests workflow; `unit` and `unit-macos` cover the code on
 Linux x86_64 and macOS ARM64.
 
