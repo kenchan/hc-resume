@@ -220,6 +220,15 @@ fn a_stopped_agent_is_not_settled_until_it_exits() {
         assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
         run_shell(shell, &base, &[], &[&agent, "true"]);
         assert_eq!(read(&record)["status"], "active", "{}: stopped", shell.0);
+        // Only a job's state counts, not the word in a running job's command.
+        let deliberate = format!("sh agent.sh {} {SID} 0", record.display());
+        run_shell(
+            shell,
+            &base,
+            &[],
+            &["sh -c 'sleep 10' stopped &", &deliberate],
+        );
+        assert_eq!(read(&record)["status"], "closed", "{}: running", shell.0);
     }
 }
 

@@ -164,6 +164,8 @@ hc release on Linux x86_64. Details are in [testing](docs/testing.md).
   the terminal that started the daemon, so its sessions can be recorded for the
   wrong terminal. The init line's `codex` function adds `--no-daemon`; keep it
   if you define your own `codex`.
+- While the root shell has any stopped job, even one unrelated to the agent,
+  its prompts settle nothing, so an agent exiting then stays recorded.
 - Only the root shell started by the recovery wrapper settles records, so
   terminals created before installation never close theirs automatically.
 - A new session must be recorded before a crash. No reliable session ID can be

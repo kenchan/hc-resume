@@ -244,15 +244,8 @@ pub fn close_record(store: &Store, r: &mut Value, reason: &str) -> Result<()> {
 /// Pure decision for a prompt of the shell `root` after its foreground command
 /// ended. Only exit status 0 is evidence of a deliberate exit; any other status
 /// is remembered so later successful commands in the same shell cannot close it.
-/// A job stopped by Ctrl+Z (or by terminal I/O) also returns to the prompt,
-/// with 128 plus the stop signal; the agent has not ended.
 pub fn settle_record(r: &mut Value, root: &str, status: i32) -> Option<&'static str> {
-    let stopped = [libc::SIGTSTP, libc::SIGTTIN, libc::SIGTTOU].map(|s| 128 + s);
-    if r["status"] != "active"
-        || r["root"] != root
-        || !r["agent_exit"].is_null()
-        || stopped.contains(&status)
-    {
+    if r["status"] != "active" || r["root"] != root || !r["agent_exit"].is_null() {
         return None;
     }
     if status == 0 {
@@ -268,14 +261,22 @@ pub fn settle(store: &Store, status: i32) -> Result<()> {
     let Ok(terminal) = env::var("HC_TERMINAL_ID") else {
         return Ok(());
     };
-    let (Some(root), Ok(core)) = (root_token(), env::var(CORE_ENV)) else {
+    let Some(root) = root_token() else {
         return Ok(());
     };
-    if token_pid(&root) != Some(std::os::unix::process::parent_id())
-        || store
-            .path(&core, &terminal)
-            .map(|p| !p.exists())
-            .unwrap_or(true)
+    if token_pid(&root) != Some(std::os::unix::process::parent_id()) {
+        return Ok(());
+    }
+    // The wrapper's own lookup can fail at startup; asking again keeps this
+    // shell able to settle.
+    let core = match env::var(CORE_ENV) {
+        Ok(core) => core,
+        Err(_) => core_id()?,
+    };
+    if store
+        .path(&core, &terminal)
+        .map(|p| !p.exists())
+        .unwrap_or(true)
     {
         return Ok(());
     }

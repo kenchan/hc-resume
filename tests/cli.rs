@@ -280,3 +280,26 @@ fn record_refuses_another_terminal() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("only record the terminal"));
 }
+#[test]
+fn settle_asks_the_core_when_the_wrapper_could_not() {
+    let f = Fixture::new();
+    let root = format!("{}-1", std::process::id());
+    {
+        let _l = f.store.lock().unwrap();
+        f.store
+            .save(&json!({"core_id":"test-core","terminal":"t1","status":"active","session":SID,"root":root}))
+            .unwrap();
+    }
+    let out = f
+        .command()
+        .args(["settle", "--status", "0"])
+        .env("HC_RESUME_ROOT", &root)
+        .env_remove("HC_RESUME_CORE")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        f.store.read("test-core", "t1").unwrap().unwrap()["status"],
+        "closed"
+    );
+}

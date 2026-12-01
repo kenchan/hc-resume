@@ -5,10 +5,11 @@ const FISH: &str = r#"if set -q HC_TERMINAL_ID
     function __hc_resume_postexec --on-event fish_postexec
         set -l hc_resume_status $status
         # A stopped job (Ctrl+Z) has not exited; settle once it ends. `jobs`
-        # translates its state column, so read it in the C locale.
+        # translates its state column, so read it in the C locale, and match
+        # that column (after job, group and, in older fish, CPU), not the command.
         begin
             set -l LC_ALL C
-            jobs | string match -qr '\bstopped\b'
+            builtin jobs 2>/dev/null | string match -qr '^\d+\t\d+\t([^\t]*\t)?stopped\t'
         end; and return
         command @LAUNCHER@ settle --status $hc_resume_status >/dev/null 2>&1
     end

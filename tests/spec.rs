@@ -40,14 +40,6 @@ fn settle_spec() {
     }
 }
 #[test]
-fn a_stopped_job_is_not_an_agent_exit() {
-    for sig in [libc::SIGTSTP, libc::SIGTTIN, libc::SIGTTOU] {
-        let mut r = json!({"status":"active","root":"10-1"});
-        assert!(settle_record(&mut r, "10-1", 128 + sig).is_none());
-        assert!(r["agent_exit"].is_null(), "{sig}");
-    }
-}
-#[test]
 fn private_atomic_store_and_local_ids() {
     let tmp = tempfile::tempdir().unwrap();
     let store = Store {
