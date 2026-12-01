@@ -49,7 +49,7 @@ published tag; release a fix under the next version instead.
   read-only, and enable "Allow GitHub Actions to create and approve pull
   requests" so tagpr can open the release pull request.
 - **Branch protection on `main`**: require the `unit`, `integration`,
-  `package`, `unit-macos` and `integration-macos` checks.
+  `unit-macos` and `integration-macos` checks.
 
 The workflow uses only `GITHUB_TOKEN`, without a GitHub App or personal access
 token. Its default permissions are empty; only the tagpr job may write
@@ -57,34 +57,15 @@ contents and pull requests, and only the publish job may write releases.
 Actions are pinned by commit SHA. Runs are queued, never cancelled, so a merge
 during a release waits for it.
 
-## What the build guarantees
+## What the build does
 
-`.github/scripts/build-release.sh <target>` builds and packages one archive on
-a host of that OS and architecture (`rustc`'s host must equal the target). The
-`package` job (Linux x86_64) and the `package-macos` jobs (macOS ARM64 and
-Intel) in the Tests workflow run it on every push and pull request without
-publishing.
-
-- Builds with Rust 1.100.0 and Cargo.lock, remapping the home, Cargo home and
-  checkout directories to generic `/build/` paths, then rejects a binary that
-  still contains any of those three paths. This does not cover every possible
-  secret.
-- Checks the executable format and architecture (ELF64 `e_machine` on Linux; a
-  thin 64-bit Mach-O `cputype` on macOS, so a universal binary is rejected),
-  `--version` against Cargo.toml and `--help`. The release workflow also
-  requires the archive version to match the tag.
-- Collects the license and notice texts of every locked crate built for the
-  target, plus the Rust standard-library copyright document. A crate license
-  expression outside the reviewed list, or a crate without license text, fails
-  the build: review the new terms and their accompanying texts before adding
-  the expression to the list.
-- Archives only an explicit list of binary, documentation and license files
-  with normalized owners and modes, never recovery records, hooks, credentials
-  or development artifacts, and smoke-tests the extracted binary. The archive
-  is written with GNU tar (sorted names, fixed owner and commit time; `gtar`
-  from Homebrew on macOS). BUILD.json records the version, target and source
-  commit, plus the build host libc on Linux or the build host's macOS version
-  and the binary's minimum macOS version on macOS.
+Each build job checks out the tag, runs `make check`, builds with
+`cargo build --release --locked` for its target on a runner of that OS and
+architecture, and requires `hc-resume --version` to match the tag. The archive
+`hc-resume-<tag>-<target>.tar.gz` contains the binary, LICENSE and the two
+READMEs in one directory, with a `.sha256` file beside it. Release builds are
+not dry-run in the Tests workflow; `unit` and `unit-macos` cover the code on
+Linux x86_64 and macOS ARM64.
 
 Published binaries are GNU/glibc builds from Ubuntu 22.04 runners, intended for
 Ubuntu 22.04 or newer compatible distributions; for older libc or other Linux
@@ -95,10 +76,5 @@ binary carries the linker's ad-hoc signature, which Apple Silicon requires;
 the x86_64 binary is unsigned. Neither is Developer ID signed or notarized: an
 archive downloaded with a browser is quarantined, so remove that attribute
 (`xattr -d com.apple.quarantine hc-resume`) after verifying its checksum, or
-fetch it with `curl`. Builds are not claimed to be bit-for-bit reproducible.
-crates.io publication, package managers and signing/attestations are not part
-of this workflow.
-
-The script also runs locally on Linux or macOS (it needs `jq` and GNU tar) and
-writes to `dist/release/`, but local archives reflect the local host and are
-not release assets.
+fetch it with `curl`. Builds are not claimed to be reproducible. crates.io publication,
+package managers and signing/attestations are not part of this workflow.

@@ -70,11 +70,9 @@ with `/bin/bash` 3.2 first on `PATH`, which is what `unit-macos` uses.
 
 ## CI
 
-GitHub Actions runs these jobs on every push and pull request: `unit`,
-`integration` and `package` on Linux x86_64; `unit-macos` and
-`integration-macos` on macOS ARM64 (`macos-latest`, with fish from Homebrew);
-and `package-macos` for the macOS ARM64 and Intel (`macos-15-intel`) release
-targets.
+GitHub Actions runs these jobs on every push and pull request: `unit` and
+`integration` on Linux x86_64; `unit-macos` and `integration-macos` on macOS
+ARM64 (`macos-latest`, with fish from Homebrew).
 `unit` runs `make check` (with zsh and fish installed, so the prompt-hook
 regressions cover all three shells). `integration` runs
 `make integration` against a pinned hc release: the workflow downloads the
@@ -84,8 +82,6 @@ official herdr-core Linux x86_64 archive for `HC_VERSION` from
 version, URLs and checksums together from `https://releases.herdr.dev/core/latest.json`.
 A manual dispatch can test another Linux archive by giving its HTTPS URL and
 SHA-256.
-`package` builds and packages the release archive without publishing (see
-[releasing](releasing.md)).
 
 ## Real reboot verification
 

@@ -89,21 +89,30 @@ jobs:
       - name: Install shells for the prompt-hook regressions
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
-      # zsh and bash ship with macOS; GNU tar makes the archive reproducible.
-      - name: Install fish and GNU tar
+      # zsh and bash ship with macOS.
+      - name: Install fish
         if: runner.os == 'macOS'
-        run: brew install fish gnu-tar
+        run: brew install fish
       - run: make check
-      - name: Build, check and package the archive
+      - name: Build and package the archive
         run: |
-          .github/scripts/build-release.sh "$TARGET"
-          test -f "dist/release/hc-resume-$TAG-$TARGET.tar.gz" \
+          cargo build --release --locked --target "$TARGET"
+          bin="target/$TARGET/release/hc-resume"
+          [[ "$("$bin" --version)" == "hc-resume ${TAG#v}" ]] \
             || { echo "::error::Cargo.toml version does not match $TAG"; exit 1; }
-          git rev-parse HEAD > "dist/release/commit-$TARGET"
+          stem="hc-resume-$TAG-$TARGET"
+          mkdir -p "dist/$stem"
+          cp "$bin" LICENSE README.md README.ja.md "dist/$stem/"
+          tar -C dist -czf "dist/$stem.tar.gz" "$stem"
+          (cd dist && shasum -a 256 "$stem.tar.gz" > "$stem.tar.gz.sha256")
+          git rev-parse HEAD > "dist/commit-$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.target }}
-          path: dist/release/*
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/commit-*
           if-no-files-found: error
           retention-days: 14
 

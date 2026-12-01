@@ -191,6 +191,4 @@ It does not kill existing core terminals. See [installation details](docs/instal
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Binary archives also include third-party crate
-license texts and Rust standard-library notices; those components retain their
-own licenses.
+MIT. See [LICENSE](LICENSE). Dependencies retain their own licenses.

@@ -84,9 +84,5 @@ Follow [the release procedure](docs/releasing.md): tagpr keeps a release pull
 request open, and merging it makes `.github/workflows/tagpr.yml` tag, build and
 publish. Do not build, tag or upload releases by hand, and do not hand-edit
 version numbers or CHANGELOG.md outside the release pull request.
-`.github/scripts/build-release.sh` remaps builder paths, packages explicit
-release inputs and collects dependency/Rust license notices. Its path check
-covers the builder's home, Cargo home and checkout paths, not every possible
-secret. Review new license expressions rather than removing the check. The
-project is MIT; dependency components retain their own licenses. A configured
-workflow is not evidence of a successful publication.
+The project is MIT; dependency components retain their own licenses. A
+configured workflow is not evidence of a successful publication.
