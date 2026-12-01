@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Build and package one native Linux release archive into dist/release/.
-# Usage: build-release.sh TARGET   (run on a host of that architecture)
+# Build and package one native Linux or macOS release archive into dist/release/.
+# Usage: build-release.sh TARGET   (run on a host of that OS and architecture)
+# Needs bash, jq and GNU tar (`gtar` on macOS, or TAR=/path/to/gnu-tar).
 set -euo pipefail
 export LC_ALL=C
 
 target=${1:?usage: build-release.sh TARGET}
+# The machine field of the executable header: ELF e_machine, Mach-O cputype.
 case $target in
-  x86_64-unknown-linux-gnu) elf_machine=62 ;;
-  aarch64-unknown-linux-gnu) elf_machine=183 ;;
+  x86_64-unknown-linux-gnu) format=elf machine=62 ;;
+  aarch64-unknown-linux-gnu) format=elf machine=183 ;;
+  x86_64-apple-darwin) format=macho machine=$((0x01000007)) ;;
+  aarch64-apple-darwin) format=macho machine=$((0x0100000c)) ;;
   *) echo "unsupported target: $target" >&2; exit 2 ;;
 esac
 
@@ -16,6 +20,12 @@ cd "$root"
 cargo=${CARGO:-cargo}
 rustc=${RUSTC:-rustc}
 fail() { echo "error: $*" >&2; exit 1; }
+host=$("$rustc" -vV | sed -n 's/^host: //p')
+[[ $host == "$target" ]] || fail "this host builds $host, not $target"
+# bsdtar has no --sort or --mtime, which the reproducible archive needs.
+tar=${TAR:-$(command -v gtar || command -v tar)}
+"$tar" --version 2>/dev/null | grep -q 'GNU tar' || fail "GNU tar is required (set TAR)"
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
 # Keep the builder's directories out of the binary. Later mappings take
 # precedence, so the checkout wins over a home directory that contains it.
@@ -36,8 +46,15 @@ for path in "$home" "$cargo_home" "$root"; do
   fi
 done
 read -ra header <<<"$(od -An -tu1 -N20 "$binary" | tr "\n" " ")"
-[[ "${header[*]:0:6}" == "127 69 76 70 2 1" ]] || fail "binary is not a little-endian ELF64"
-(( header[18] + 256 * header[19] == elf_machine )) || fail "binary is not built for $target"
+if [[ $format == elf ]]; then
+  [[ "${header[*]:0:6}" == "127 69 76 70 2 1" ]] || fail "binary is not a little-endian ELF64"
+  (( header[18] + 256 * header[19] == machine )) || fail "binary is not built for $target"
+else
+  # MH_MAGIC_64 in little-endian order; a universal (fat) binary fails here.
+  [[ "${header[*]:0:4}" == "207 250 237 254" ]] || fail "binary is not a thin little-endian Mach-O 64"
+  (( header[4] + 256 * header[5] + 65536 * header[6] + 16777216 * header[7] == machine )) \
+    || fail "binary is not built for $target"
+fi
 actual=$("$binary" --version)
 [[ $actual == "hc-resume $version" ]] || fail "binary version mismatch: $actual"
 "$binary" --help >/dev/null
@@ -79,7 +96,7 @@ while IFS=$'\t' read -r name crate_version expression manifest; do
   all_files=$(find "$dir" -type f | sort)
   files=()
   while IFS= read -r file; do
-    base=${file##*/}; base=${base,,}
+    base=$(tr '[:upper:]' '[:lower:]' <<<"${file##*/}")
     case $base in license*|licence*|copying*|notice*) files+=("$file") ;; esac
   done <<<"$all_files"
   (( ${#files[@]} )) || fail "missing license text: $name"
@@ -103,10 +120,19 @@ standard=$("$rustc" --print sysroot)/share/doc/rust/COPYRIGHT-library.html
 cp "$standard" "$stage/RUST-STANDARD-LIBRARY-LICENSES.html"
 echo "Collected notices for $crates crates and Rust std."
 
-read -r libc_name libc_version <<<"$(getconf GNU_LIBC_VERSION)"
-jq -n --arg version "$version" --arg target "$target" --arg commit "$(git rev-parse HEAD)" \
-  --arg libc_name "$libc_name" --arg libc_version "$libc_version" \
-  '{version: $version, target: $target, commit: $commit, libc: [$libc_name, $libc_version]}' >"$stage/BUILD.json"
+# Where the binary runs is bounded by the build host's C library (Linux) or
+# by the minimum macOS version written into the binary.
+build=(--arg version "$version" --arg target "$target" --arg commit "$(git rev-parse HEAD)")
+if [[ $format == elf ]]; then
+  read -r libc_name libc_version <<<"$(getconf GNU_LIBC_VERSION)"
+  jq -n "${build[@]}" --arg libc_name "$libc_name" --arg libc_version "$libc_version" \
+    '{version: $version, target: $target, commit: $commit, libc: [$libc_name, $libc_version]}' >"$stage/BUILD.json"
+else
+  minimum=$(otool -l "$binary" | awk '$1 == "minos" { print $2; exit }')
+  [[ $minimum =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "binary records no minimum macOS version"
+  jq -n "${build[@]}" --arg host "$(sw_vers -productVersion)" --arg minimum "$minimum" \
+    '{version: $version, target: $target, commit: $commit, macos: {build_host: $host, minimum: $minimum}}' >"$stage/BUILD.json"
+fi
 
 # Only this explicit list is released: never records, hooks or local state.
 cp "$binary" "$stage/hc-resume"
@@ -119,14 +145,14 @@ out=$root/dist/release
 mkdir -p "$out"
 archive=$out/$stem.tar.gz
 mtime=$(git log -1 --format=%ct)
-tar -C "$work/stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
+"$tar" -C "$work/stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
   -cf - "$stem" | gzip -n >"$archive"
 
 # Smoke-test the archived executable, including its executable permission.
 mkdir "$work/unpacked"
-tar -xzf "$archive" -C "$work/unpacked"
+"$tar" -xzf "$archive" -C "$work/unpacked"
 [[ $("$work/unpacked/$stem/hc-resume" --version) == "$actual" ]] || fail "archived binary differs"
 
-(cd "$out" && sha256sum "$stem.tar.gz" >"$stem.tar.gz.sha256")
+(cd "$out" && sha256 "$stem.tar.gz" >"$stem.tar.gz.sha256")
 echo "$archive"
 echo "$archive.sha256"

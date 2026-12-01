@@ -47,10 +47,11 @@ arbitrary launch flags. Resumed agents load their own current settings.
 One-shot `codex exec`, `claude -p` and non-persistent Claude sessions are excluded.
 Terminals must have `keep` enabled.
 
-Prebuilt Linux x86_64/ARM64 archives and checksums are produced by the
-[release workflow](docs/releasing.md). Extract an archive and run its `hc-resume
-install --dry-run` command, or build from source below (on macOS, build from
-source for now).
+Prebuilt Linux and macOS (x86_64 and ARM64) archives and checksums are
+produced by the [release workflow](docs/releasing.md). Extract an archive and
+run its `hc-resume install --dry-run` command, or build from source below.
+macOS binaries are not notarized; see [releasing](docs/releasing.md) for the
+quarantine attribute of browser downloads.
 
 ## Install from this checkout
 

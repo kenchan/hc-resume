@@ -60,6 +60,28 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.0
       - run: .github/scripts/build-release.sh x86_64-unknown-linux-gnu
 
+  # The macOS release targets, including Intel, which no other job builds
+  # before a release.
+  package-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - run: brew install gnu-tar
+      - run: .github/scripts/build-release.sh "$TARGET"
+
   integration:
     runs-on: ubuntu-latest
     steps:

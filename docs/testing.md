@@ -70,9 +70,11 @@ with `/bin/bash` 3.2 first on `PATH`, which is what `unit-macos` uses.
 
 ## CI
 
-GitHub Actions runs five jobs on every push and pull request: `unit`,
-`integration` and `package` on Linux x86_64, and `unit-macos` and
-`integration-macos` on macOS ARM64 (`macos-latest`, with fish from Homebrew).
+GitHub Actions runs these jobs on every push and pull request: `unit`,
+`integration` and `package` on Linux x86_64; `unit-macos` and
+`integration-macos` on macOS ARM64 (`macos-latest`, with fish from Homebrew);
+and `package-macos` for the macOS ARM64 and Intel (`macos-15-intel`) release
+targets.
 `unit` runs `make check` (with zsh and fish installed, so the prompt-hook
 regressions cover all three shells). `integration` runs
 `make integration` against a pinned hc release: the workflow downloads the
