@@ -28,8 +28,9 @@ intentional behavior change.
   PID or terminal-address equality alone is insufficient.
 - Recover only kept terminals whose main interactive agent did not exit
   deliberately. Agents started inside another agent are out of scope; a
-  cross-harness agent or a newly started Claude must not replace the owner's
-  record, while conversation switches within the owning agent continue to work.
+  cross-harness agent or a Claude started while the owner stays in the
+  foreground must not replace the owner's record, while conversation switches
+  within the owning agent and new top-level agents continue to work.
 - Claim an attempt durably before launching. Do not introduce unbounded retries.
 - Close a record only on evidence of a deliberate exit: exit status 0 seen by
   the prompt hook or by the recovery wrapper. Decide once per agent exit; a

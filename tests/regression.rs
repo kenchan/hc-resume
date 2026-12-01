@@ -40,6 +40,7 @@ struct Core {
     root: Arc<Mutex<Option<u32>>>,
     wrapper: Arc<AtomicBool>,
     argv: Arc<Mutex<Value>>,
+    foreground: Arc<Mutex<Option<u32>>>,
     done: Arc<AtomicBool>,
     server: Option<thread::JoinHandle<()>>,
 }
@@ -51,8 +52,15 @@ impl Core {
         let root = Arc::new(Mutex::new(None));
         let wrapper = Arc::new(AtomicBool::new(false));
         let argv = Arc::new(Mutex::new(json!(["codex"])));
+        let foreground = Arc::new(Mutex::new(None));
         let done = Arc::new(AtomicBool::new(false));
-        let (r, w, a, d) = (root.clone(), wrapper.clone(), argv.clone(), done.clone());
+        let (r, w, a, fg, d) = (
+            root.clone(),
+            wrapper.clone(),
+            argv.clone(),
+            foreground.clone(),
+            done.clone(),
+        );
         let server = thread::spawn(move || {
             while !d.load(Ordering::SeqCst) {
                 let Ok((mut stream, _)) = listener.accept() else {
@@ -72,7 +80,11 @@ impl Core {
                 } else {
                     a.lock().unwrap().clone()
                 };
-                let fg = if wrapped { pid } else { pid + 1 };
+                let fg = if wrapped {
+                    pid
+                } else {
+                    fg.lock().unwrap().unwrap_or(pid + 1)
+                };
                 let result = if request["method"] == "server.status" {
                     json!({"core":{"id":"core"}})
                 } else {
@@ -85,6 +97,7 @@ impl Core {
             root,
             wrapper,
             argv,
+            foreground,
             done,
             server: Some(server),
         }
@@ -354,4 +367,8 @@ fn print_mode_claude_inside_claude_cannot_replace_its_record() {
     assert_eq!(hook(&mut f, SID, "startup"), SID);
     assert_eq!(hook(&mut f, SID2, "startup"), SID, "nested claude -p");
     assert_eq!(hook(&mut f, SID2, "clear"), SID2, "switch within the owner");
+    // No prompt saw the owner exit (no init line, or a sub-shell), but a new
+    // foreground process is a new top-level agent.
+    *f.core.foreground.lock().unwrap() = Some(1);
+    assert_eq!(hook(&mut f, SID, "startup"), SID, "new top-level claude");
 }

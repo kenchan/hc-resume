@@ -150,8 +150,14 @@ pub fn register(cfg: &Value, store: &Store, request: Registration<'_>) -> Result
         bail!("foreground is not {}", harness.name());
     }
     // A print-mode agent run by the owner's own tools starts a new process in
-    // the same terminal; only the owner may switch conversations.
-    if hook && fresh_start && owner && old["session"] != session {
+    // the same terminal while the owner stays in the foreground; only the
+    // owner may switch conversations. A new foreground process replaces it.
+    if hook
+        && fresh_start
+        && owner
+        && old["foreground"] == t["foreground"]["pid"]
+        && old["session"] != session
+    {
         bail!("another {} owns this terminal; ignored", harness.name());
     }
     // Only the resumed agent's own start hook, inside the attempt window, keeps
@@ -163,7 +169,7 @@ pub fn register(cfg: &Value, store: &Store, request: Registration<'_>) -> Result
         && !root.is_null()
         && old["attempt_root"] == root
         && now() - old["attempt_at"].as_f64().unwrap_or(0.0) < ATTEMPT_WINDOW_SECS;
-    let mut r = json!({"version":3,"program":harness.name(),"core_id":core,"terminal":terminal,"created_ms":t["created_ms"],"session":session,"transcript":path,"cwd":cwd,"root":root,"status":if attempt {"attempting"} else {"active"},"updated":now()});
+    let mut r = json!({"version":3,"program":harness.name(),"core_id":core,"terminal":terminal,"created_ms":t["created_ms"],"session":session,"transcript":path,"cwd":cwd,"root":root,"foreground":t["foreground"]["pid"],"status":if attempt {"attempting"} else {"active"},"updated":now()});
     if attempt {
         for key in ["attempt_root", "attempt_at"] {
             r[key] = old[key].clone();
@@ -304,6 +310,7 @@ fn select(cfg: &Value, store: &Store, terminal: &str, root: &str) -> Result<Opti
     r["attempt_root"] = json!(root);
     r["attempt_at"] = json!(now());
     r["root"] = json!(root);
+    r["foreground"] = t["pid"].clone();
     store.save(&r)?;
     Ok(Some(r))
 }
