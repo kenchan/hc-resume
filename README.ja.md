@@ -10,7 +10,7 @@ OSの停止、端末の消失では記録を残します。coreがkept端末を�
 `codex --no-daemon resume <id>` または `claude --resume <id>` を実行します。
 常駐プロセスやサービスはありません。coreが再び起動したとき（Herdrの再接続など）に復元が始まります。
 
-現在のバージョンは **0.2.0（alpha）** です。Linux x86_64／ARM64向けの配布物と
+現在のバージョンは **0.2.0（alpha）** です。Linux／macOS（x86_64・ARM64）向けの配布物と
 チェックサムを[リリース手順](docs/releasing.md)のパイプラインで生成します。
 
 ## ビルド・導入

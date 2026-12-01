@@ -2,7 +2,7 @@ name: tagpr
 
 # tagpr keeps a release pull request open for the unreleased changes on main.
 # Merging it makes tagpr tag the merge commit and create a draft GitHub
-# Release; `build` packages both architectures from that tag and `publish`
+# Release; `build` packages every Linux and macOS target from that tag and `publish`
 # attaches the archives to the draft before publishing it.
 #
 # A tag pushed with GITHUB_TOKEN does not trigger `on: push: tags` workflows,
@@ -64,6 +64,10 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
     env:
       TAG: ${{ needs.tagpr.outputs.tag || inputs.tag }}
@@ -80,20 +84,35 @@ jobs:
         with:
           toolchain: 1.100.0
           components: rustfmt, clippy
-      # CI runs only on x86_64, so this is the only test run on ARM64.
+      # CI tests Linux x86_64 and macOS ARM64 only, so this is the only test
+      # run on Linux ARM64 and macOS x86_64.
       - name: Install shells for the prompt-hook regressions
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
+      # zsh and bash ship with macOS.
+      - name: Install fish
+        if: runner.os == 'macOS'
+        run: brew install fish
       - run: make check
-      - name: Build, check and package the archive
+      - name: Build and package the archive
         run: |
-          .github/scripts/build-release.sh "$TARGET"
-          test -f "dist/release/hc-resume-$TAG-$TARGET.tar.gz" \
+          cargo build --release --locked --target "$TARGET"
+          bin="target/$TARGET/release/hc-resume"
+          [[ "$("$bin" --version)" == "hc-resume ${TAG#v}" ]] \
             || { echo "::error::Cargo.toml version does not match $TAG"; exit 1; }
-          git rev-parse HEAD > "dist/release/commit-$TARGET"
+          stem="hc-resume-$TAG-$TARGET"
+          mkdir -p "dist/$stem"
+          cp "$bin" LICENSE "dist/$stem/"
+          tar -C dist -czf "dist/$stem.tar.gz" "$stem"
+          (cd dist && shasum -a 256 "$stem.tar.gz" > "$stem.tar.gz.sha256")
+          git rev-parse HEAD > "dist/commit-$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.target }}
-          path: dist/release/*
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/commit-*
           if-no-files-found: error
           retention-days: 14
 
@@ -121,8 +140,9 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid tag: $TAG"; exit 1; }
           cd release
-          test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 2
-          test "$(find . -maxdepth 1 -name '*.sha256' | wc -l)" -eq 2
+          # One archive per build target: two Linux, two macOS.
+          test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 4
+          test "$(find . -maxdepth 1 -name '*.sha256' | wc -l)" -eq 4
           cat ./*.sha256 > SHA256SUMS
           sha256sum --check SHA256SUMS
           draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
@@ -130,9 +150,9 @@ jobs:
             echo "::notice::$TAG is already published; leaving it as is"
             exit 0
           fi
-          # Both builds must come from one commit, and the tag must still point
+          # All builds must come from one commit, and the tag must still point
           # at it: a moved tag would otherwise publish mismatched binaries.
-          test "$(find . -maxdepth 1 -name 'commit-*' | wc -l)" -eq 2
+          test "$(find . -maxdepth 1 -name 'commit-*' | wc -l)" -eq 4
           built=$(sort -u commit-*)
           [[ "$built" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Builds used different commits: $built"; exit 1; }
           ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')

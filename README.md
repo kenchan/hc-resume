@@ -47,10 +47,11 @@ arbitrary launch flags. Resumed agents load their own current settings.
 One-shot `codex exec`, `claude -p` and non-persistent Claude sessions are excluded.
 Terminals must have `keep` enabled.
 
-Prebuilt Linux x86_64/ARM64 archives and checksums are produced by the
-[release workflow](docs/releasing.md). Extract an archive and run its `hc-resume
-install --dry-run` command, or build from source below (on macOS, build from
-source for now).
+Prebuilt Linux and macOS (x86_64 and ARM64) archives and checksums are
+produced by the [release workflow](docs/releasing.md). Extract an archive and
+run its `hc-resume install --dry-run` command, or build from source below.
+macOS binaries are not notarized; see [releasing](docs/releasing.md) for the
+quarantine attribute of browser downloads.
 
 ## Install from this checkout
 
@@ -140,7 +141,8 @@ cases in `tests/spec/recovery.json`. Follow
 
 GitHub Actions runs Rust tests, fmt, Clippy, the process regressions and the
 real-hc integration suite against pinned, checksummed hc releases on Linux
-x86_64 and macOS ARM64, plus a Linux release build. Details are in [testing](docs/testing.md).
+x86_64 and macOS ARM64. Release archives are built only by the release
+workflow. Details are in [testing](docs/testing.md).
 
 ## Important limits
 
@@ -190,6 +192,4 @@ It does not kill existing core terminals. See [installation details](docs/instal
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Binary archives also include third-party crate
-license texts and Rust standard-library notices; those components retain their
-own licenses.
+MIT. See [LICENSE](LICENSE). Dependencies retain their own licenses.
