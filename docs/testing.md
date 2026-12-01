@@ -25,8 +25,9 @@ resumed agent switching conversations after a previous signal exit,
 bookkeeping errors while an agent is live, and registering the same
 conversation after a failed recovery attempt (the record becomes active
 again). `tests/prompt_hook.rs` drives real shells with the `init` snippet
-through `openpty`: only status 0 closes a record, Ctrl+Z then `fg` and a
-deliberate exit closes it, a later success does not
+through `openpty`: only status 0 closes a record, a command run while the
+agent is stopped (Ctrl+Z) does not close it but its deliberate exit after `fg`
+does, a later success does not
 close a record kept after a signal, other prompt hooks running first cannot
 turn a signal into success, and a user-defined `codex` is never replaced. Two
 Rust installer regressions cover failed installation, interrupted uninstall,

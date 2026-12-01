@@ -45,8 +45,8 @@ the snippet does nothing. Inside hc it registers a hook (`fish_postexec`, zsh
 `precmd`, bash `PROMPT_COMMAND`) that passes the previous command's exit status
 to `hc-resume settle`. A record is closed only when its agent has exited, the
 status is 0, and the shell is the terminal's root shell that the recovery
-wrapper started for the terminal's current incarnation. A job stopped with
-Ctrl+Z has not exited. The first non-zero status after an agent exits is
+wrapper started for the terminal's current incarnation. While the shell has a
+stopped job (Ctrl+Z), its prompts settle nothing. The first non-zero status after an agent exits is
 remembered, so later successful commands do not close that record.
 
 An agent resumed by the recovery wrapper is supervised by it, and the wrapper

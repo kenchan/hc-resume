@@ -212,12 +212,14 @@ fn only_status_zero_closes_and_later_success_keeps_signal_exit() {
 }
 
 #[test]
-fn a_stopped_agent_closes_only_when_it_exits_after_fg() {
+fn a_stopped_agent_is_not_settled_until_it_exits() {
     for shell in installed_shells() {
         let (_dir, base, record) = fixture();
         let agent = format!("sh agent.sh {} {SID} 0 stop", record.display());
-        run_shell(shell, &base, &[], &[&agent, "fg"]);
+        run_shell(shell, &base, &[], &[&agent, "true", "fg"]);
         assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
+        run_shell(shell, &base, &[], &[&agent, "true"]);
+        assert_eq!(read(&record)["status"], "active", "{}: stopped", shell.0);
     }
 }
 
