@@ -79,7 +79,9 @@ const BASH: &str = r#"if [[ -n ${HC_TERMINAL_ID-} ]]; then
 @CODEX@fi
 "#;
 const BASH_CODEX: &str = r#"  if [[ $(type -t codex) != alias && $(type -t codex) != function ]]; then
-    codex() {
+    # bash 3.2 expands a user's `codex` alias in `codex() {` while parsing,
+    # even inside this skipped branch; after `function` it does not.
+    function codex {
       case " $* " in
         *" --no-daemon "*|*" --remote"*) command codex "$@" ;;
         *) command codex --no-daemon "$@" ;;

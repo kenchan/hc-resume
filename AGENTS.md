@@ -2,7 +2,7 @@
 
 hc-resume restores exact coding-agent conversations in kept **herdr-core**
 terminals. It is independent of the older Herdr TUI and requires no Mobile app
-changes. The runtime and installer are Rust; support is currently Linux only.
+changes. The runtime and installer are Rust; Linux and macOS are supported.
 
 ## Code and behavior
 
@@ -46,7 +46,8 @@ intentional behavior change.
 
 ## Validation
 
-Use Rust 1.100+ and Linux. Process fixtures also need `cc`.
+Use Rust 1.100+ on Linux or macOS. Process fixtures also need `cc`. Keep both
+platforms working: no OS-specific paths, `/proc` or per-OS process APIs.
 Choose checks for the behavior affected:
 
 | Change | Command |

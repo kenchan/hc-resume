@@ -68,6 +68,41 @@ installer. Then set hc-resume's `shell` array to your saved argv. This is the
 normal shell that takes over after recovery; it must not point back to the
 recovery wrapper. Do not remove a script while core still references it.
 
+## Child terminals
+
+Children started with `hc run --bg` are recovered only when they are kept
+(`hc run --bg --keep`). Measured with hc 0.1.22: after `hc server stop` and
+`start`, a kept child is recreated as a shell in place (same address and
+`created_ms`, `parent` and `die_with_parent: true` retained), so its recorded
+agent is resumed like any kept terminal. A child without `--keep` ends with
+`state: finished, reason: server_stop` and is not recovered.
+
+## macOS
+
+The installer and runtime are the same as on Linux; nothing is installed as a
+LaunchAgent. hc-resume uses the XDG-style paths above (`~/.config`,
+`~/.local/state`), not `~/Library`, and finds the core through the
+`HC_TERMINAL_SOCKET` hc sets in every terminal, so the core's macOS socket
+location needs no configuration.
+
+- Install hc from the official macOS archive (or keep it current with
+  `hc update`) so that `hc` and the core use the same build. The core reads
+  `~/.config/herdr-core/config.toml`, where the installer adds its `shell`
+  block.
+- Agent paths are discovered from `PATH` at installation and must be absolute;
+  Homebrew (`/opt/homebrew/bin`), npm global or mise installations work. Pass
+  `--codex`/`--claude` when the installer's `PATH` differs from your shell's.
+  The recovered agent runs with the core's environment, which may not include
+  your login shell's `PATH` additions.
+- The launcher is installed in `~/.local/bin`, which is not on macOS's default
+  `PATH`. Add it before the init line (for example `path=(~/.local/bin $path)`
+  in `~/.zshrc`), or call the launcher by its full path:
+  `eval "$(~/.local/bin/hc-resume init zsh)"`.
+- The default login shell is zsh: add the init line to `~/.zshrc`. The system
+  `/bin/bash` 3.2, bash 5 and fish work too.
+- After a reboot, recovery begins when the core starts again, for example when
+  the Herdr app connects or the first `hc` command runs.
+
 ## Core lifecycle
 
 hc starts its core on demand, for example over SSH through `hc connect`, and

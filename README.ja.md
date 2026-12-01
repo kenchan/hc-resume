@@ -1,9 +1,9 @@
 # hc-resume
 
-Linuxマシンの再起動や端末プロセスの消失後に、herdr-core（`hc`）の同じ端末で
+Linux／macOSマシンの再起動や端末プロセスの消失後に、herdr-core（`hc`）の同じ端末で
 Codex／Claude Codeの会話を復元するRust製ツールです。Mobile側の変更は不要です。
 
-SessionStartフックで会話ID・作業ディレクトリ・端末とプロセスの識別情報を保存します。
+SessionStartフックで会話ID・作業ディレクトリ・端末の識別情報を保存します。
 シェルに足すプロンプトのフック（`hc-resume init`）が、エージェントが終了コード0で
 終わったとき（`/exit` や Ctrl+C など）だけ記録を閉じます。シグナル、クラッシュ、
 OSの停止、端末の消失では記録を残します。coreがkept端末を作り直すと、保存したIDで
@@ -15,7 +15,8 @@ OSの停止、端末の消失では記録を残します。coreがkept端末を�
 
 ## ビルド・導入
 
-Linux、herdr-core、プロンプトのフック用にfish・zsh・bashのいずれかが必要です。ビルドはRust 1.100以上。
+LinuxかmacOS、herdr-core、プロンプトのフック用にfish・zsh・bashのいずれかが必要です。ビルドはRust 1.100以上。
+macOSでの注意点は[導入手順](docs/installation.md#macos)を参照してください。
 まだalpha版です。
 
 ```sh
@@ -56,7 +57,7 @@ hc-resume status
 
 ```sh
 make check        # Rustテスト・fmt・Clippy・プロセスの回帰テスト
-make integration  # 隔離した実hcを使う。HC_BIN、cc、nodeが必要
+HC_BIN=/absolute/path/to/hc make integration  # 隔離した実hcを使う。cc、nodeが必要
 ```
 
 復元の可否と記録を閉じる規則は、仕様ケース `tests/spec/recovery.json` で検証します。
@@ -64,13 +65,15 @@ Rust版は実hcを使ったCodex／Claudeの復元、Ctrl+C、通常終了、Cla
 子エージェント除外、会話切替、復元中フックの結合テストに対応しています。
 
 フックだけの版で、Codexの実マシン（Linux ARM64）再起動後の復元を確認済みです。
+実hcを使った結合テストはLinux（x86_64・ARM64）とmacOS（ARM64）のhc 0.1.22で通っています。
 実Claudeでの動作確認はまだです。結合テストのエージェントはフィクスチャです。
 
 ## 制約
 
 - 保存済み会話を開き直します。プロセスメモリや未完了コマンドは復元しません。
-- 記録を閉じるのは、initの1行を入れたシェルのプロンプトで終了コード0を確認したときだけです。
-  クラッシュ・強制終了した会話や、initのないシェルで動かした会話は残り、後の復元で再開されます。止めるには `hc-resume forget` を使います。
+- 記録を閉じるのは終了コード0のときだけです。確認するのは、initの1行を入れたシェルのプロンプトか、
+  復元したエージェントを見守る復元シェル自身です。クラッシュ・強制終了した会話や、initのないシェルから
+  起動した会話は残り、後の復元で再開されます。止めるには `hc-resume forget` を使います。
 - 復元開始後30秒以内の失敗・中断は `attempting` のまま残し、自動再試行を抑止します。
 - フックが実行される前に失われた会話IDは、hcだけでは復元できません。
 - 元の起動フラグは引き継がず、エージェントの現在の設定を使います。

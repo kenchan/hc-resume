@@ -13,8 +13,8 @@ plugin is required. This does not restore process memory or replay a task prompt
 
 ## How it works
 
-1. A session-start hook records the exact conversation ID, terminal identity,
-   working directory and process identity in a private local file.
+1. A session-start hook records the exact conversation ID, terminal identity
+   and working directory in a private local file.
 2. A prompt hook in your shell (`hc-resume init`) closes the record when the
    agent exits with status 0, which is the evidence of a deliberate exit
    (for example `/exit` or Ctrl+C). Any other ending, such as a signal, a crash, a
@@ -32,9 +32,10 @@ Files are written with atomic replacement and file/directory `fsync`.
 
 ## Status and requirements
 
-**Alpha. Linux only**, herdr-core, and fish, zsh or bash for the prompt hook.
-Building requires Rust 1.100 or newer. Tests have run with hc 0.1.18;
-run the integration suite when using a different hc version.
+**Alpha. Linux and macOS**, herdr-core, and fish, zsh or bash for the prompt
+hook. Building requires Rust 1.100 or newer. Tests have run with hc 0.1.22 on
+Linux (x86_64, ARM64) and macOS (ARM64); run the integration suite when using
+a different hc version. See [macOS notes](docs/installation.md#macos).
 
 | Harness | Resume behavior | Verification |
 | --- | --- | --- |
@@ -48,7 +49,8 @@ Terminals must have `keep` enabled.
 
 Prebuilt Linux x86_64/ARM64 archives and checksums are produced by the
 [release workflow](docs/releasing.md). Extract an archive and run its `hc-resume
-install --dry-run` command, or build from source below.
+install --dry-run` command, or build from source below (on macOS, build from
+source for now).
 
 ## Install from this checkout
 
@@ -123,10 +125,10 @@ hc-resume forget t1
 
 ```sh
 make test         # no hc, credentials or agent installation needed
-make integration  # private real hc cores; requires hc, cc and node
+HC_BIN=/absolute/path/to/hc make integration  # private real hc cores; needs cc and node
 ```
 
-Use `HC_BIN=/path/to/hc make integration` if hc is not on `PATH`.
+`HC_BIN` is always required; the integration tests fail without it.
 Tests never use production hook files, records, or conversation history. Integration
 fixtures simulate the agents, but run real hooks, process checks and hc RPCs.
 
@@ -136,9 +138,9 @@ is shared. Recovery eligibility and settle rules are checked by data-driven
 cases in `tests/spec/recovery.json`. Follow
 [the contributor guide](CONTRIBUTING.md) and [adapter guide](docs/adding-harnesses.md).
 
-GitHub Actions runs Rust tests, fmt, Clippy, the process regressions, a
-release build, and the real-hc integration suite against a pinned, checksummed
-hc release on Linux x86_64. Details are in [testing](docs/testing.md).
+GitHub Actions runs Rust tests, fmt, Clippy, the process regressions and the
+real-hc integration suite against pinned, checksummed hc releases on Linux
+x86_64 and macOS ARM64, plus a Linux release build. Details are in [testing](docs/testing.md).
 
 ## Important limits
 
