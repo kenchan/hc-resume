@@ -4,6 +4,13 @@ use anyhow::{bail, Result};
 const FISH: &str = r#"if set -q HC_TERMINAL_ID
     function __hc_resume_postexec --on-event fish_postexec
         set -l hc_resume_status $status
+        # A stopped job (Ctrl+Z) has not exited; settle once it ends. `jobs`
+        # translates its state column, so read it in the C locale, and match
+        # that column (after job, group and, in older fish, CPU), not the command.
+        begin
+            set -l LC_ALL C
+            builtin jobs 2>/dev/null | string match -qr '^\d+\t\d+\t([^\t]*\t)?stopped\t'
+        end; and return
         command @LAUNCHER@ settle --status $hc_resume_status >/dev/null 2>&1
     end
 @CODEX@end
@@ -19,9 +26,12 @@ const FISH_CODEX: &str = r#"    if not functions -q codex
     end
 "#;
 const ZSH: &str = r#"if [[ -n ${HC_TERMINAL_ID-} ]]; then
+  zmodload zsh/parameter 2>/dev/null
   __hc_resume_precmd() {
     local hc_resume_status=$?
-    command @LAUNCHER@ settle --status $hc_resume_status >/dev/null 2>&1
+    # A stopped job (Ctrl+Z) has not exited; settle once it ends. `$(jobs)`
+    # runs in a subshell, which not every zsh gives the job table.
+    [[ -z ${(M)jobstates:#suspended:*} ]] && command @LAUNCHER@ settle --status $hc_resume_status >/dev/null 2>&1
     return $hc_resume_status
   }
   if (( ${precmd_functions[(Ie)__hc_resume_precmd]:-0} == 0 )); then
@@ -60,7 +70,8 @@ const BASH: &str = r#"if [[ -n ${HC_TERMINAL_ID-} ]]; then
   }
   __hc_resume_prompt() {
     local hc_resume_status=$?
-    command @LAUNCHER@ settle --status "$hc_resume_status" >/dev/null 2>&1
+    # A stopped job (Ctrl+Z) has not exited; settle once it ends.
+    [[ -z $(jobs -s) ]] && command @LAUNCHER@ settle --status "$hc_resume_status" >/dev/null 2>&1
     __hc_resume_first
     return "$hc_resume_status"
   }

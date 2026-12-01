@@ -1,5 +1,5 @@
-#[cfg(not(target_os = "linux"))]
-compile_error!("hc-resume currently supports Linux only");
+#[cfg(not(unix))]
+compile_error!("hc-resume requires a Unix system");
 
 pub mod harness;
 pub mod install;

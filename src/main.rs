@@ -45,6 +45,8 @@ enum Action {
         terminal: String,
         session: String,
     },
+    /// Stop recovering a terminal: `CORE/tN` as `status` prints it, or `tN`
+    /// of the core this runs in.
     Forget {
         terminal: String,
     },
@@ -76,7 +78,8 @@ fn run(action: Action) -> Result<()> {
             let _lock = store.lock()?;
             for r in store.records()? {
                 println!(
-                    "{}\t{}\t{}\t{}\t{}",
+                    "{}/{}\t{}\t{}\t{}\t{}",
+                    string(&r, "core_id"),
                     string(&r, "terminal"),
                     string(&r, "status"),
                     string(&r, "program"),
@@ -87,8 +90,12 @@ fn run(action: Action) -> Result<()> {
             Ok(())
         }
         Action::Forget { terminal } => {
+            let (core, terminal) = match terminal.split_once('/') {
+                Some((core, terminal)) => (core.to_owned(), terminal.to_owned()),
+                None => (runtime::core_id()?, terminal),
+            };
             let _lock = store.lock()?;
-            if let Some(mut r) = store.read(&terminal)? {
+            if let Some(mut r) = store.read(&core, &terminal)? {
                 runtime::close_record(&store, &mut r, "user disabled recovery")?;
             }
             Ok(())
@@ -116,12 +123,6 @@ fn run(action: Action) -> Result<()> {
             let state_root = env::var_os("XDG_STATE_HOME")
                 .map(PathBuf::from)
                 .unwrap_or(home.join(".local/state"));
-            let runtime =
-                env::var_os("XDG_RUNTIME_DIR")
-                    .map(PathBuf::from)
-                    .unwrap_or(PathBuf::from(format!("/run/user/{}", unsafe {
-                        libc::getuid()
-                    })));
             let binaries: BTreeMap<_, _> = [("codex", args.codex), ("claude", args.claude)]
                 .into_iter()
                 .filter_map(|(k, v)| v.map(|v| (k.into(), v)))
@@ -130,7 +131,6 @@ fn run(action: Action) -> Result<()> {
                 home,
                 config_root,
                 state_root: state_root.clone(),
-                runtime,
                 source: env::current_exe()?,
                 agents: args
                     .agents
@@ -204,6 +204,7 @@ fn run(action: Action) -> Result<()> {
                         transcript: None,
                         cwd: None,
                         hook: false,
+                        fresh_start: false,
                         harness: Harness::parse(&agent)?,
                     },
                 ),

@@ -22,12 +22,12 @@ const SHELLS: &[(&str, &[&str])] = &[
     ("fish", &["fish", "--no-config", "-i"]),
 ];
 
-/// Writes the record an agent would leave: owned by the calling shell, with an
-/// agent fingerprint that is no longer alive once this script exits.
+/// Writes the record an agent would leave, owned by the calling shell, then
+/// optionally stops itself like Ctrl+Z before exiting with `$3`.
 const AGENT: &str = r#"#!/bin/sh
-fp() { pid=$1; set -- $(sed 's/.*) //' "/proc/$pid/stat"); shift 19; echo "$pid:$1"; }
-printf '{"terminal":"t1","status":"active","session":"%s","boot":"%s","root":"%s","agent":"%s"}' \
-  "$2" "$(cat /proc/sys/kernel/random/boot_id)" "$(fp "$PPID")" "$(fp $$)" > "$1"
+printf '{"core_id":"c1","terminal":"t1","status":"active","session":"%s","root":"%s"}' \
+  "$2" "$HC_RESUME_ROOT" > "$1"
+[ "$4" = stop ] && kill -TSTP $$
 exit "$3"
 "#;
 
@@ -73,8 +73,8 @@ impl Pty {
                 &mut master,
                 &mut slave,
                 std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
             )
         };
         assert_eq!(rc, 0, "openpty: {}", std::io::Error::last_os_error());
@@ -106,10 +106,11 @@ impl Pty {
             ("PATH", &path),
         ])
         .env("HC_RESUME_STATE", base.join("records"))
+        .env("HC_RESUME_CORE", "c1")
         .env("HOME", base);
         unsafe {
             cmd.pre_exec(|| {
-                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -141,10 +142,15 @@ impl Drop for Pty {
     }
 }
 
-/// Types `before`, the `init` snippet, then `lines` into `shell`, and waits
-/// until every line has run.
+/// Types the root token the recovery wrapper would export, `before`, the
+/// `init` snippet, then `lines` into `shell`, and waits until every line has run.
 fn run_shell(shell: (&str, &[&str]), base: &Path, before: &[&str], lines: &[&str]) {
     let (name, argv) = shell;
+    let root = if name == "fish" {
+        "set -gx HC_RESUME_ROOT $fish_pid-1"
+    } else {
+        "export HC_RESUME_ROOT=$$-1"
+    };
     let init = if name == "fish" {
         format!("{BIN} init fish | source")
     } else {
@@ -153,9 +159,9 @@ fn run_shell(shell: (&str, &[&str]), base: &Path, before: &[&str], lines: &[&str
     let done = base.join("done");
     let _ = fs::remove_file(&done);
     let mut pty = Pty::spawn(argv, base);
-    let script = before
-        .iter()
-        .copied()
+    let script = [root]
+        .into_iter()
+        .chain(before.iter().copied())
         .chain([init.as_str()])
         .chain(lines.iter().copied())
         .chain(["touch done"]);
@@ -172,9 +178,9 @@ fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
         .tempdir()
         .unwrap();
     let base = dir.path().to_path_buf();
-    fs::create_dir(base.join("records")).unwrap();
+    fs::create_dir_all(base.join("records/c1")).unwrap();
     fs::write(base.join("agent.sh"), AGENT).unwrap();
-    let record = base.join("records/t1.json");
+    let record = base.join("records/c1/t1.json");
     (dir, base, record)
 }
 
@@ -202,6 +208,27 @@ fn only_status_zero_closes_and_later_success_keeps_signal_exit() {
 
         run_shell(shell, &base, &[], &[&format!("{agent} 0")]);
         assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
+    }
+}
+
+#[test]
+fn a_stopped_agent_is_not_settled_until_it_exits() {
+    for shell in installed_shells() {
+        let (_dir, base, record) = fixture();
+        let agent = format!("sh agent.sh {} {SID} 0 stop", record.display());
+        run_shell(shell, &base, &[], &[&agent, "true", "fg"]);
+        assert_eq!(read(&record)["status"], "closed", "{}", shell.0);
+        run_shell(shell, &base, &[], &[&agent, "true"]);
+        assert_eq!(read(&record)["status"], "active", "{}: stopped", shell.0);
+        // Only a job's state counts, not the word in a running job's command.
+        let deliberate = format!("sh agent.sh {} {SID} 0", record.display());
+        run_shell(
+            shell,
+            &base,
+            &[],
+            &["sh -c 'sleep 10' stopped &", &deliberate],
+        );
+        assert_eq!(read(&record)["status"], "closed", "{}: running", shell.0);
     }
 }
 

@@ -10,7 +10,6 @@ fn options(home: &Path) -> Options {
         home: home.into(),
         config_root: home.join("config"),
         state_root: home.join("state"),
-        runtime: home.join("run"),
         source: std::env::current_exe().unwrap(),
         agents: vec![Harness::Codex, Harness::Claude],
         binaries: [

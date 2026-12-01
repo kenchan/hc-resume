@@ -16,7 +16,6 @@ pub struct Options {
     pub home: PathBuf,
     pub config_root: PathBuf,
     pub state_root: PathBuf,
-    pub runtime: PathBuf,
     pub source: PathBuf,
     pub agents: Vec<Harness>,
     pub binaries: BTreeMap<String, String>,
@@ -61,12 +60,6 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
     let cfg_map = cfg
         .as_object_mut()
         .ok_or_else(|| anyhow!("config must be an object"))?;
-    cfg_map
-        .entry("socket")
-        .or_insert(json!(o.runtime.join("herdr-core/default.sock")));
-    cfg_map
-        .entry("core_state")
-        .or_insert(json!(o.state_root.join("herdr-core/default")));
     cfg_map
         .entry("shell")
         .or_insert(json!([env::var("SHELL").unwrap_or("/bin/sh".into())]));

@@ -1,6 +1,6 @@
 use hc_resume::{
     harness::{record_harness, Harness},
-    runtime::{fingerprint, is_ancestor, recovery_eligible, settle_record},
+    runtime::{recovery_eligible, settle_record},
     store::Store,
 };
 use serde_json::{json, Value};
@@ -14,13 +14,7 @@ fn shared_eligibility_spec() {
     let cases: Value = serde_json::from_str(include_str!("spec/recovery.json")).unwrap();
     for c in cases["eligibility"].as_array().unwrap() {
         assert_eq!(
-            recovery_eligible(
-                &c["record"],
-                &c["terminal"],
-                c["boot"].as_str().unwrap(),
-                c["root"].as_str().unwrap(),
-                &c["identity"]
-            ),
+            recovery_eligible(&c["record"], &c["terminal"], &c["identity"]),
             c["expected"].as_bool().unwrap(),
             "{}",
             c["name"]
@@ -34,9 +28,7 @@ fn settle_spec() {
         let mut r = c["record"].clone();
         if settle_record(
             &mut r,
-            c["boot"].as_str().unwrap(),
-            c["root"].as_str(),
-            c["alive"].as_bool().unwrap(),
+            c["root"].as_str().unwrap(),
             c["exit_status"].as_i64().unwrap() as i32,
         )
         .is_some()
@@ -54,11 +46,13 @@ fn private_atomic_store_and_local_ids() {
         dir: tmp.path().join("records"),
     };
     let _lock = store.lock().unwrap();
-    let r = json!({"terminal":"t1","status":"active","session":SID});
+    let r = json!({"core_id":"c1","terminal":"t1","status":"active","session":SID});
+    let other = json!({"core_id":"c2","terminal":"t1","status":"active","session":SID});
     store.save(&r).unwrap();
-    assert_eq!(store.read("t1").unwrap(), Some(r.clone()));
+    store.save(&other).unwrap();
+    assert_eq!(store.read("c1", "t1").unwrap(), Some(r.clone()));
     assert_eq!(
-        fs::metadata(store.path("t1").unwrap())
+        fs::metadata(store.path("c1", "t1").unwrap())
             .unwrap()
             .permissions()
             .mode()
@@ -70,18 +64,13 @@ fn private_atomic_store_and_local_ids() {
         0o700
     );
     for id in ["../x", "remote/t1", "t1;echo bad", "t", "tあ"] {
-        assert!(store.path(id).is_err());
+        assert!(store.path("c1", id).is_err());
     }
-    assert_eq!(store.records().unwrap(), vec![r]);
-    assert!(store.read("t2").unwrap().is_none());
-}
-#[test]
-fn process_identity_includes_starttime() {
-    let me = std::process::id();
-    assert!(fingerprint(me).unwrap().starts_with(&format!("{me}:")));
-    assert!(is_ancestor(me, me));
-    assert!(fingerprint(u32::MAX).is_none());
-    assert!(!is_ancestor(u32::MAX, me));
+    for core in ["", "..", "a/b"] {
+        assert!(store.path(core, "t1").is_err());
+    }
+    assert_eq!(store.records().unwrap(), vec![r, other]);
+    assert!(store.read("c1", "t2").unwrap().is_none());
 }
 #[test]
 fn harness_detection_and_exact_resume() {
@@ -224,6 +213,9 @@ fn inherited_codex_session_cannot_replace_parent_and_policies_are_adapter_owned(
     assert!(!Harness::Codex.accepts_hook(&payload, Some("other-thread")));
     assert!(Harness::Claude.accepts_hook(&payload, Some("inherited-codex-thread")));
     assert!(!Harness::Claude.accepts_hook(&json!({"hook_event_name":"Stop"}), None));
-    assert!(Harness::Claude.reject_nested());
-    assert!(!Harness::Codex.reject_nested());
+    for (source, fresh) in [("startup", true), ("resume", false), ("clear", false)] {
+        let payload = json!({"hook_event_name":"SessionStart","source":source});
+        assert_eq!(Harness::Claude.fresh_start(&payload), fresh, "{source}");
+    }
+    assert!(!Harness::Codex.fresh_start(&json!({"source":"startup"})));
 }

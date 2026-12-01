@@ -1,11 +1,7 @@
 //! Real hc recovery in private cores; agents are simulated, hooks and shells
 //! are real. Run with `HC_BIN=/path/to/hc make integration`; these tests never
 //! touch the user's core, records or agent settings.
-use hc_resume::{
-    install::shell_quote,
-    runtime::{boot_id, fingerprint},
-    store::Store,
-};
+use hc_resume::{install::shell_quote, install::which, store::Store};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -115,20 +111,12 @@ impl Core {
 
     /// The hc-resume configuration every test core shares.
     fn config(&self, extra: Value) -> Value {
-        let mut cfg = json!({
-            "socket": self.base.join("core.sock"),
-            "core_state": self.core_state(),
-            "shell": ["/bin/bash"],
-        });
+        let mut cfg = json!({"shell": ["/bin/bash"]});
         for (k, v) in extra.as_object().unwrap() {
             cfg[k] = v.clone();
         }
         fs::write(self.base.join("config.json"), cfg.to_string()).unwrap();
         cfg
-    }
-
-    fn core_state(&self) -> PathBuf {
-        self.base.join("state/herdr-core/default")
     }
 
     fn env(&mut self, key: &str, value: impl Into<String>) {
@@ -205,8 +193,18 @@ impl Core {
         self.hc(&["server", "start"]);
     }
 
+    fn core_id(&self) -> String {
+        let status: Value = serde_json::from_str(&self.hc(&["server", "status"])).unwrap();
+        status["core"]["id"].as_str().unwrap().into()
+    }
+
+    fn record_path(&self, terminal: &str) -> PathBuf {
+        self.base
+            .join(format!("records/{}/{terminal}.json", self.core_id()))
+    }
+
     fn record(&self, terminal: &str) -> Value {
-        read_json(&self.base.join(format!("records/{terminal}.json")))
+        read_json(&self.record_path(terminal))
     }
 }
 
@@ -273,7 +271,7 @@ fn recovers_exact_session_once(program: &str) {
         || core.foreground(&address).as_deref() == Some("bash"),
         String::new,
     );
-    let core_id = read_json(&core.core_state().join("core.json"))["id"].clone();
+    let core_id = core.core_id();
     let store = Store {
         dir: base.join("records"),
     };
@@ -281,10 +279,9 @@ fn recovers_exact_session_once(program: &str) {
         let _lock = store.lock().unwrap();
         store
             .save(&json!({
-                "version": 2, "program": program, "terminal": address, "status": "active",
-                "core_id": core_id, "created_ms": t["created_ms"], "boot": boot_id().unwrap(),
-                "root": fingerprint(t["pid"].as_u64().unwrap() as u32).unwrap(),
-                "agent": "99999999:0", "session": SID, "cwd": base, "transcript": transcript,
+                "version": 3, "program": program, "terminal": address, "status": "active",
+                "core_id": core_id, "created_ms": t["created_ms"], "root": null,
+                "session": SID, "cwd": base, "transcript": transcript,
             }))
             .unwrap();
     }
@@ -294,7 +291,7 @@ fn recovers_exact_session_once(program: &str) {
     wait_for(
         "normal exit closed the record",
         10,
-        || store.read(&address).unwrap().unwrap()["status"] == "closed",
+        || store.read(&core_id, &address).unwrap().unwrap()["status"] == "closed",
         String::new,
     );
     let expected: Vec<&str> = if program == "claude" {
@@ -330,6 +327,11 @@ fn claude_recovers_exact_session_once() {
     recovers_exact_session_once("claude");
 }
 
+/// Node from PATH as an absolute path, which the launchers below exec.
+fn node() -> String {
+    which("node").expect("integration tests need node on PATH")
+}
+
 /// The native Claude launcher: runs the fixture helper as its child and
 /// reports the helper's exit like a shell would.
 const NATIVE: &str = r#"
@@ -338,7 +340,7 @@ const NATIVE: &str = r#"
 #include <sys/wait.h>
 int main(int argc, char **argv) {
     char **args = calloc(argc + 3, sizeof(char *));
-    args[0] = "/usr/bin/node";
+    args[0] = getenv("CLAUDE_FIXTURE_NODE");
     args[1] = getenv("CLAUDE_FIXTURE_HELPER");
     for (int i = 1; i < argc; ++i) args[i + 1] = argv[i];
     pid_t child = fork();
@@ -426,7 +428,7 @@ fn claude_hooks_record_and_recover_exact_sessions() {
     fs::create_dir_all(cli.parent().unwrap()).unwrap();
     fs::write(
         &cli,
-        "const p = require('child_process').spawn('/usr/bin/node', [process.env.CLAUDE_FIXTURE_HELPER, ...process.argv.slice(2)], { stdio: 'inherit' });\n\
+        "const p = require('child_process').spawn(process.execPath, [process.env.CLAUDE_FIXTURE_HELPER, ...process.argv.slice(2)], { stdio: 'inherit' });\n\
          p.on('exit', code => process.exit(code ?? 1));\n",
     )
     .unwrap();
@@ -444,7 +446,12 @@ fn claude_hooks_record_and_recover_exact_sessions() {
     );
     core.env("CLAUDE_FIXTURE_BASE", base.display().to_string());
     core.env("CLAUDE_FIXTURE_HELPER", helper.display().to_string());
-    let (native, cli) = (native.display().to_string(), cli.display().to_string());
+    let (native, cli, node) = (
+        native.display().to_string(),
+        cli.display().to_string(),
+        node(),
+    );
+    core.env("CLAUDE_FIXTURE_NODE", node.clone());
     let log = || format!("events={:?}", events(&base));
 
     core.hc(&["server", "start"]);
@@ -458,7 +465,7 @@ fn claude_hooks_record_and_recover_exact_sessions() {
         ),
         (
             "npm",
-            vec!["/usr/bin/node", cli.as_str()],
+            vec![node.as_str(), cli.as_str()],
             true,
             "33333333-3333-4333-8333-333333333333",
         ),
@@ -501,7 +508,7 @@ fn claude_hooks_record_and_recover_exact_sessions() {
             );
         } else {
             assert!(
-                !base.join(format!("records/{address}.json")).exists(),
+                !core.record_path(address).exists(),
                 "{name} must not be recorded: {rec}"
             );
         }
@@ -635,6 +642,7 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
     );
     core.env("CLAUDE_FIXTURE_BASE", base.display().to_string());
     core.env("CLAUDE_FIXTURE_HELPER", helper.display().to_string());
+    core.env("CLAUDE_FIXTURE_NODE", node());
     core.env(
         "HOOK_ARGV",
         json!([resume, "hook", "--agent", "claude"]).to_string(),

@@ -69,10 +69,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc-dist"
           ln -s "$RUNNER_TEMP/hc-dist/herdr-core" "$RUNNER_TEMP/hc"
           "$RUNNER_TEMP/hc" --version
-      - name: Provide the node path the fixtures expect
-        run: |
-          [ -x /usr/bin/node ] || sudo ln -s "$(command -v node)" /usr/bin/node
-          /usr/bin/node --version
+      - run: node --version
       - run: make integration
         env:
           HC_BIN: ${{ runner.temp }}/hc

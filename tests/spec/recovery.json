@@ -1,94 +1,44 @@
 {
   "eligibility": [
     {
-      "name": "reboot",
+      "name": "recreated_terminal",
       "record": {
         "terminal": "t1",
         "status": "active",
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
       "terminal": {
         "address": "t1",
         "state": "live",
         "keep": true,
         "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "pid": 20
       },
-      "boot": "new",
-      "root": "10:1",
       "identity": "core",
       "expected": true
     },
     {
-      "name": "holder_loss",
+      "name": "agent_was_terminal_root",
       "record": {
         "terminal": "t1",
         "status": "active",
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": null
       },
       "terminal": {
         "address": "t1",
         "state": "live",
         "keep": true,
         "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "pid": 20
       },
-      "boot": "old",
-      "root": "11:1",
       "identity": "core",
       "expected": true
-    },
-    {
-      "name": "unchanged",
-      "record": {
-        "terminal": "t1",
-        "status": "active",
-        "core_id": "core",
-        "created_ms": 100,
-        "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
-      },
-      "terminal": {
-        "address": "t1",
-        "state": "live",
-        "keep": true,
-        "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
-      },
-      "boot": "old",
-      "root": "10:1",
-      "identity": "core",
-      "expected": false
     },
     {
       "name": "attempt_not_retried",
@@ -98,25 +48,15 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
       "terminal": {
         "address": "t1",
         "state": "live",
         "keep": true,
         "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "pid": 20
       },
-      "boot": "new",
-      "root": "11:1",
       "identity": "core",
       "expected": false
     },
@@ -128,25 +68,15 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
       "terminal": {
         "address": "t1",
         "state": "live",
         "keep": true,
         "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "pid": 20
       },
-      "boot": "new",
-      "root": "11:1",
       "identity": "core",
       "expected": false
     },
@@ -158,55 +88,55 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
       "terminal": {
         "address": "t1",
         "state": "live",
         "keep": true,
         "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "pid": 20
       },
-      "boot": "new",
-      "root": "11:1",
       "identity": "other",
       "expected": false
     },
     {
-      "name": "reused_terminal",
+      "name": "unknown_core",
       "record": {
         "terminal": "t1",
         "status": "active",
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
       "terminal": {
         "address": "t1",
         "state": "live",
         "keep": true,
-        "created_ms": 101,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "created_ms": 100,
+        "pid": 20
       },
-      "boot": "new",
-      "root": "11:1",
+      "identity": null,
+      "expected": false
+    },
+    {
+      "name": "reused_address",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "root": "10-1"
+      },
+      "terminal": {
+        "address": "t1",
+        "state": "live",
+        "keep": true,
+        "created_ms": 200,
+        "pid": 20
+      },
       "identity": "core",
       "expected": false
     },
@@ -218,25 +148,15 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
       "terminal": {
         "address": "t1",
         "state": "live",
         "keep": false,
         "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "pid": 20
       },
-      "boot": "new",
-      "root": "11:1",
       "identity": "core",
       "expected": false
     },
@@ -248,25 +168,15 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "old",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
       "terminal": {
         "address": "t1",
         "state": "finished",
         "keep": true,
         "created_ms": 100,
-        "pid": 10,
-        "foreground": {
-          "pid": 10,
-          "argv": [
-            "/bin/bash"
-          ]
-        }
+        "pid": 20
       },
-      "boot": "new",
-      "root": "11:1",
       "identity": "core",
       "expected": false
     }
@@ -280,13 +190,9 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
-      "boot": "b1",
-      "root": "10:1",
-      "alive": false,
+      "root": "10-1",
       "exit_status": 0,
       "status": "closed",
       "agent_exit": null
@@ -299,13 +205,9 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
-      "boot": "b1",
-      "root": "10:1",
-      "alive": false,
+      "root": "10-1",
       "exit_status": 143,
       "status": "active",
       "agent_exit": 143
@@ -318,55 +220,13 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2",
+        "root": "10-1",
         "agent_exit": 143
       },
-      "boot": "b1",
-      "root": "10:1",
-      "alive": false,
+      "root": "10-1",
       "exit_status": 0,
       "status": "active",
       "agent_exit": 143
-    },
-    {
-      "name": "live_agent_ignored",
-      "record": {
-        "terminal": "t1",
-        "status": "active",
-        "core_id": "core",
-        "created_ms": 100,
-        "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2"
-      },
-      "boot": "b1",
-      "root": "10:1",
-      "alive": true,
-      "exit_status": 0,
-      "status": "active",
-      "agent_exit": null
-    },
-    {
-      "name": "previous_boot_ignored",
-      "record": {
-        "terminal": "t1",
-        "status": "active",
-        "core_id": "core",
-        "created_ms": 100,
-        "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2"
-      },
-      "boot": "b2",
-      "root": "10:1",
-      "alive": false,
-      "exit_status": 0,
-      "status": "active",
-      "agent_exit": null
     },
     {
       "name": "other_shell_ignored",
@@ -376,53 +236,41 @@
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
-      "boot": "b1",
-      "root": "30:3",
-      "alive": false,
+      "root": "30-3",
       "exit_status": 0,
       "status": "active",
       "agent_exit": null
     },
     {
-      "name": "attempt_ignored",
+      "name": "record_without_shell_ignored",
+      "record": {
+        "terminal": "t1",
+        "status": "active",
+        "core_id": "core",
+        "created_ms": 100,
+        "session": "id",
+        "root": null
+      },
+      "root": "10-1",
+      "exit_status": 0,
+      "status": "active",
+      "agent_exit": null
+    },
+    {
+      "name": "attempt_left_to_wrapper",
       "record": {
         "terminal": "t1",
         "status": "attempting",
         "core_id": "core",
         "created_ms": 100,
         "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2"
+        "root": "10-1"
       },
-      "boot": "b1",
-      "root": "10:1",
-      "alive": false,
+      "root": "10-1",
       "exit_status": 0,
       "status": "attempting",
-      "agent_exit": null
-    },
-    {
-      "name": "closed_unchanged",
-      "record": {
-        "terminal": "t1",
-        "status": "closed",
-        "core_id": "core",
-        "created_ms": 100,
-        "session": "id",
-        "boot": "b1",
-        "root": "10:1",
-        "agent": "20:2"
-      },
-      "boot": "b1",
-      "root": "10:1",
-      "alive": false,
-      "exit_status": 0,
-      "status": "closed",
       "agent_exit": null
     }
   ]
