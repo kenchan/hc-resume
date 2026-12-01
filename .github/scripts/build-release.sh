@@ -30,6 +30,8 @@ sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum 
 # Keep the builder's directories out of the binary. Later mappings take
 # precedence, so the checkout wins over a home directory that contains it.
 home=$(cd ~ && pwd -P)
+# Cargo creates its home on first use; some runner images only name it.
+mkdir -p "${CARGO_HOME:-$home/.cargo}"
 cargo_home=$(cd "${CARGO_HOME:-$home/.cargo}" && pwd -P)
 CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$home=/build/user"$'\x1f'"--remap-path-prefix=$cargo_home=/build/cargo"$'\x1f'"--remap-path-prefix=$root=/build/hc-resume" \
   "$cargo" build --release --locked
@@ -128,7 +130,12 @@ if [[ $format == elf ]]; then
   jq -n "${build[@]}" --arg libc_name "$libc_name" --arg libc_version "$libc_version" \
     '{version: $version, target: $target, commit: $commit, libc: [$libc_name, $libc_version]}' >"$stage/BUILD.json"
 else
-  minimum=$(otool -l "$binary" | awk '$1 == "minos" { print $2; exit }')
+  # ARM64 records it as LC_BUILD_VERSION minos; x86_64, whose default is
+  # 10.12, as LC_VERSION_MIN_MACOSX version.
+  minimum=$(otool -l "$binary" | awk '
+    $1 == "cmd" { cmd = $2 }
+    cmd == "LC_BUILD_VERSION" && $1 == "minos" { print $2; exit }
+    cmd == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2; exit }')
   [[ $minimum =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "binary records no minimum macOS version"
   jq -n "${build[@]}" --arg host "$(sw_vers -productVersion)" --arg minimum "$minimum" \
     '{version: $version, target: $target, commit: $commit, macos: {build_host: $host, minimum: $minimum}}' >"$stage/BUILD.json"

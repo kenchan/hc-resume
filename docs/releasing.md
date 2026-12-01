@@ -90,9 +90,10 @@ Published binaries are GNU/glibc builds from Ubuntu 22.04 runners, intended for
 Ubuntu 22.04 or newer compatible distributions; for older libc or other Linux
 distributions, build from source. macOS binaries come from GitHub's
 `macos-latest` (ARM64) and `macos-15-intel` (x86_64) runners with Rust's
-default minimum macOS version (11.0 on ARM64). They are ad-hoc signed by the
-linker, not Developer ID signed or notarized: an archive downloaded with a
-browser is quarantined, so remove that attribute
+default minimum macOS version (11.0 on ARM64, 10.12 on x86_64). The ARM64
+binary carries the linker's ad-hoc signature, which Apple Silicon requires;
+the x86_64 binary is unsigned. Neither is Developer ID signed or notarized: an
+archive downloaded with a browser is quarantined, so remove that attribute
 (`xattr -d com.apple.quarantine hc-resume`) after verifying its checksum, or
 fetch it with `curl`. Builds are not claimed to be bit-for-bit reproducible.
 crates.io publication, package managers and signing/attestations are not part
