@@ -94,8 +94,12 @@ location needs no configuration.
   `--codex`/`--claude` when the installer's `PATH` differs from your shell's.
   The recovered agent runs with the core's environment, which may not include
   your login shell's `PATH` additions.
-- The default login shell is zsh: add `eval "$(hc-resume init zsh)"` to
-  `~/.zshrc`. The system `/bin/bash` 3.2, bash 5 and fish work too.
+- The launcher is installed in `~/.local/bin`, which is not on macOS's default
+  `PATH`. Add it before the init line (for example `path=(~/.local/bin $path)`
+  in `~/.zshrc`), or call the launcher by its full path:
+  `eval "$(~/.local/bin/hc-resume init zsh)"`.
+- The default login shell is zsh: add the init line to `~/.zshrc`. The system
+  `/bin/bash` 3.2, bash 5 and fish work too.
 - After a reboot, recovery begins when the core starts again, for example when
   the Herdr app connects or the first `hc` command runs.
 

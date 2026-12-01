@@ -125,10 +125,10 @@ hc-resume forget t1
 
 ```sh
 make test         # no hc, credentials or agent installation needed
-make integration  # private real hc cores; requires hc, cc and node
+HC_BIN=/absolute/path/to/hc make integration  # private real hc cores; needs cc and node
 ```
 
-Use `HC_BIN=/path/to/hc make integration` if hc is not on `PATH`.
+`HC_BIN` is always required; the integration tests fail without it.
 Tests never use production hook files, records, or conversation history. Integration
 fixtures simulate the agents, but run real hooks, process checks and hc RPCs.
 

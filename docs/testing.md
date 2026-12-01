@@ -65,7 +65,8 @@ with zsh, fish and nodejs added). The Rust ports of the regressions and drivers 
 container against hc 0.1.22. On macOS 26 (ARM64), `make check` (bash 5.3,
 zsh, fish 4.9) and `make integration` passed natively against hc 0.1.22, both
 an installed copy and the official macOS ARM64 archive; the prompt-hook driver
-there uses the system `/bin/bash` 3.2.
+there uses the system `/bin/bash` 3.2. The prompt-hook regressions also pass
+with `/bin/bash` 3.2 first on `PATH`, which is what `unit-macos` uses.
 
 ## CI
 
