@@ -82,6 +82,9 @@ official herdr-core Linux x86_64 archive for `HC_VERSION` from
 version, URLs and checksums together from `https://releases.herdr.dev/core/latest.json`.
 A manual dispatch can test another Linux archive by giving its HTTPS URL and
 SHA-256.
+`actions-lock` runs `gh actions-lock --verify` so the workflows cannot drift
+from `.github/workflows/actions.lock` (see
+[contributing](../CONTRIBUTING.md#github-actions)).
 
 ## Real reboot verification
 

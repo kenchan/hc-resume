@@ -26,12 +26,29 @@ env:
   HC_MACOS_ARCHIVE_SHA256: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
 
 jobs:
+  # Fails when .github/workflows/actions.lock is out of sync with the
+  # workflows or a locked commit no longer verifies upstream.
+  actions-lock:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh extension install github/gh-actions-lock --pin v0.4.1
+      - run: gh actions-lock --verify
+
   unit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: actions/checkout@v7.0.1
+      # master with a toolchain input, not a toolchain branch such as 1.100.0:
+      # those branches are rebuilt by force-push, which leaves the locked
+      # commit unreachable and fails every run, while master only moves ahead.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.0
           components: rustfmt, clippy
       - name: Install shells for the prompt-hook regressions
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
@@ -41,9 +58,10 @@ jobs:
   unit-macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.0
           components: rustfmt, clippy
       - name: Install fish for the prompt-hook regressions (zsh and bash ship with macOS)
         run: brew install fish
@@ -52,9 +70,11 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+      - uses: actions/setup-node@v4.4.0
         with:
           node-version: '22'
       - name: Fetch and verify hc
@@ -80,9 +100,11 @@ jobs:
   integration-macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+      - uses: actions/setup-node@v4.4.0
         with:
           node-version: '22'
       - name: Fetch and verify hc

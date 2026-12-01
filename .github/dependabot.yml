@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Also regenerates the matching .github/workflows/actions.lock entries.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

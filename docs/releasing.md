@@ -48,14 +48,17 @@ published tag; release a fix under the next version instead.
 - **Settings > Actions > General > Workflow permissions**: keep the default
   read-only, and enable "Allow GitHub Actions to create and approve pull
   requests" so tagpr can open the release pull request.
-- **Branch protection on `main`**: require the `unit`, `integration`,
-  `unit-macos` and `integration-macos` checks.
+- **Branch protection on `main`**: require the `actions-lock`, `unit`,
+  `integration`, `unit-macos` and `integration-macos` checks.
 
 The workflow uses only `GITHUB_TOKEN`, without a GitHub App or personal access
-token. Its default permissions are empty; only the tagpr job may write
-contents and pull requests, and only the publish job may write releases.
-Actions are pinned by commit SHA. Runs are queued, never cancelled, so a merge
-during a release waits for it.
+token. Its default permissions are empty. The tagpr job may write contents
+and pull requests, and the publish job may write contents; both can therefore
+change releases. tagpr creates the draft release, and publish uploads the
+assets and publishes it. Every action, including transitive ones, is pinned to
+a commit in `.github/workflows/actions.lock` (see
+[CONTRIBUTING.md](../CONTRIBUTING.md#github-actions)). Runs are queued, never
+cancelled, so a merge during a release waits for it.
 
 ## What the build does
 
