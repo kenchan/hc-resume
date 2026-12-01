@@ -60,14 +60,16 @@ container against hc 0.1.22.
 
 ## CI
 
-GitHub Actions on Linux x86_64 runs two jobs on every push and pull request.
+GitHub Actions on Linux x86_64 runs three jobs on every push and pull request.
 `unit` runs `make check` (with zsh and fish installed, so the prompt-hook
-regressions cover all three shells) and a release build. `integration` runs
+regressions cover all three shells). `integration` runs
 `make integration` against a pinned hc release: the workflow downloads the
 official herdr-core Linux x86_64 archive for `HC_VERSION` from
 `releases.herdr.dev`, verifies its pinned SHA-256 and extracts it. Bump the
 version, URL and checksum together from `https://releases.herdr.dev/core/latest.json`.
 A manual dispatch can test another archive by giving its HTTPS URL and SHA-256.
+`package` builds and packages the release archive without publishing (see
+[releasing](releasing.md)).
 
 ## Real reboot verification
 
