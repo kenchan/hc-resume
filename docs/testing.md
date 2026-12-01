@@ -3,7 +3,7 @@
 ## Rust tests and regressions
 
 `make check` runs `cargo test --locked`, rustfmt and Clippy with warnings
-denied. Rust 1.100+, Linux, Unix sockets and local process signals are
+denied. Rust 1.100+, Linux or macOS, Unix sockets and local process signals are
 required. The regressions also compile a small fixture with `cc` and drive
 fish, zsh and bash through a pseudo-terminal when they are installed (missing
 shells are skipped; `--nocapture` prints which ran). No hc, credentials or
@@ -62,18 +62,25 @@ Rust tests and both real-hc integration drivers passed during migration. The
 prompt-hook change was validated with all three drivers against the official
 hc 0.1.22 Linux ARM64 release inside a Debian container (`rust:1.100-bookworm`
 with zsh, fish and nodejs added). The Rust ports of the regressions and drivers passed in the same
-container against hc 0.1.22.
+container against hc 0.1.22. On macOS 26 (ARM64), `make check` (bash 5.3,
+zsh, fish 4.9) and `make integration` passed natively against hc 0.1.22, both
+an installed copy and the official macOS ARM64 archive; the prompt-hook driver
+there uses the system `/bin/bash` 3.2.
 
 ## CI
 
-GitHub Actions on Linux x86_64 runs three jobs on every push and pull request.
+GitHub Actions runs five jobs on every push and pull request: `unit`,
+`integration` and `package` on Linux x86_64, and `unit-macos` and
+`integration-macos` on macOS ARM64 (`macos-latest`, with fish from Homebrew).
 `unit` runs `make check` (with zsh and fish installed, so the prompt-hook
 regressions cover all three shells). `integration` runs
 `make integration` against a pinned hc release: the workflow downloads the
 official herdr-core Linux x86_64 archive for `HC_VERSION` from
-`releases.herdr.dev`, verifies its pinned SHA-256 and extracts it. Bump the
-version, URL and checksum together from `https://releases.herdr.dev/core/latest.json`.
-A manual dispatch can test another archive by giving its HTTPS URL and SHA-256.
+`releases.herdr.dev`, verifies its pinned SHA-256 and extracts it;
+`integration-macos` does the same with the macOS ARM64 archive. Bump the
+version, URLs and checksums together from `https://releases.herdr.dev/core/latest.json`.
+A manual dispatch can test another Linux archive by giving its HTTPS URL and
+SHA-256.
 `package` builds and packages the release archive without publishing (see
 [releasing](releasing.md)).
 

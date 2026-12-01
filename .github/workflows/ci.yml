@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       hc_archive_url:
-        description: 'HTTPS URL of a trusted herdr-core Linux x86_64 .tar.gz (default: the pinned release)'
+        description: 'HTTPS URL of a trusted herdr-core Linux x86_64 .tar.gz for the Linux integration job (default: the pinned release)'
         required: false
         type: string
       hc_sha256:
@@ -22,6 +22,8 @@ env:
   HC_VERSION: 0.1.22
   HC_ARCHIVE_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
   HC_ARCHIVE_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
+  HC_MACOS_ARCHIVE_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-macos-aarch64.tar.gz
+  HC_MACOS_ARCHIVE_SHA256: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
 
 jobs:
   unit:
@@ -33,6 +35,18 @@ jobs:
           components: rustfmt, clippy
       - name: Install shells for the prompt-hook regressions
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
+      - run: make check
+
+  # Separate names so the required Linux checks keep theirs.
+  unit-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: rustfmt, clippy
+      - name: Install fish for the prompt-hook regressions (zsh and bash ship with macOS)
+        run: brew install fish
       - run: make check
 
   # Dry run of the release packaging, so an unreviewed crate license or an
@@ -65,6 +79,27 @@ jobs:
           [[ "$sha" =~ ^[a-fA-F0-9]{64}$ ]]
           curl --fail --location --proto '=https' --proto-redir '=https' "$url" -o "$RUNNER_TEMP/hc.tar.gz"
           printf '%s  %s\n' "$sha" "$RUNNER_TEMP/hc.tar.gz" | sha256sum --check -
+          mkdir "$RUNNER_TEMP/hc-dist"
+          tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc-dist"
+          ln -s "$RUNNER_TEMP/hc-dist/herdr-core" "$RUNNER_TEMP/hc"
+          "$RUNNER_TEMP/hc" --version
+      - run: node --version
+      - run: make integration
+        env:
+          HC_BIN: ${{ runner.temp }}/hc
+
+  integration-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch and verify hc
+        run: |
+          curl --fail --location --proto '=https' --proto-redir '=https' "$HC_MACOS_ARCHIVE_URL" -o "$RUNNER_TEMP/hc.tar.gz"
+          printf '%s  %s\n' "$HC_MACOS_ARCHIVE_SHA256" "$RUNNER_TEMP/hc.tar.gz" | shasum -a 256 --check -
           mkdir "$RUNNER_TEMP/hc-dist"
           tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc-dist"
           ln -s "$RUNNER_TEMP/hc-dist/herdr-core" "$RUNNER_TEMP/hc"
