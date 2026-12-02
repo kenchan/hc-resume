@@ -39,13 +39,23 @@ fn install_is_private_idempotent_and_preserves_settings() {
     configure(&o);
     fs::create_dir(o.home.join("claude")).unwrap();
     let hooks = o.home.join("claude/settings.json");
-    fs::write(&hooks,json!({"model":"custom","hooks":{"SessionStart":[{"hooks":[{"command":"existing-hook","type":"command"}]}]}}).to_string()).unwrap();
+    fs::write(
+        &hooks,
+        r#"{"model":"custom","hooks":{"SessionStart":[{"hooks":[{"command":"existing-hook","type":"command"}]}]},"env":{"Z":"1","A":"2"}}"#,
+    )
+    .unwrap();
+    let key_order = |doc: &Value| -> Vec<String> {
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        [keys(doc), keys(&doc["env"])].concat()
+    };
+    let user_order = ["model", "hooks", "env", "Z", "A"];
     let state = o.state_root.join("hc-resume");
     let plan = install::plan_install(&o).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
     assert_eq!(install::plan_install(&o).unwrap(), plan);
     let doc = read_json(&hooks).unwrap();
     assert_eq!(doc["model"], "custom");
+    assert_eq!(key_order(&doc), user_order);
     assert_eq!(doc["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
     assert_eq!(
         fs::metadata(&hooks).unwrap().permissions().mode() & 0o777,
@@ -87,6 +97,7 @@ fn install_is_private_idempotent_and_preserves_settings() {
     install::apply_plan(&plan, &state, false).unwrap();
     let doc = read_json(&hooks).unwrap();
     assert_eq!(doc["model"], "custom");
+    assert_eq!(key_order(&doc), user_order);
     assert_eq!(doc["hooks"]["SessionStart"].as_array().unwrap().len(), 1);
     assert_eq!(
         doc["hooks"]["SessionStart"][0]["hooks"][0]["command"],
