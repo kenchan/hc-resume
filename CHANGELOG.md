@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.2.1](https://github.com/kenchan/hc-resume/compare/v0.2.0...v0.2.1) - 2026-12-02
+
+- Keep the key order of agent settings files on install by @kenchan in https://github.com/kenchan/hc-resume/pull/13
+
 ## [v0.2.0](https://github.com/kenchan/hc-resume/commits/v0.2.0) - 2026-12-01
 
 - Replace the polling monitor with prompt hooks by @kenchan in https://github.com/kenchan/hc-resume/pull/1
