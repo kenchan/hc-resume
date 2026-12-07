@@ -1,7 +1,7 @@
 //! Real hc recovery in private cores; agents are simulated, hooks and shells
 //! are real. Run with `HC_BIN=/path/to/hc make integration`; these tests never
 //! touch the user's core, records or agent settings.
-use hc_resume::{harness::which, install::shell_quote, store::Store};
+use hc_resume::{install::shell_quote, store::Store};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -227,6 +227,11 @@ fn recovers_exact_session_once(program: &str) {
             shell_quote(&marker.display().to_string())
         ),
     );
+    // Resumed by name from PATH: the fake, never a real installation.
+    core.env(
+        "PATH",
+        format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", base.display()),
+    );
     let codex_home = base.join("codex-home");
     let claude_project = base.join("claude-home/projects/-test");
     fs::create_dir_all(codex_home.join("sessions")).unwrap();
@@ -277,7 +282,6 @@ fn recovers_exact_session_once(program: &str) {
                 "version": 3, "program": program, "terminal": address, "status": "active",
                 "core_id": core_id, "created_ms": t["created_ms"], "root": null,
                 "session": SID, "cwd": base, "transcript": transcript, "env": agent_env,
-                "executable": fake,
             }))
             .unwrap();
     }
@@ -325,7 +329,11 @@ fn claude_recovers_exact_session_once() {
 
 /// Node from PATH as an absolute path, which the launchers below exec.
 fn node() -> String {
-    which("node").expect("integration tests need node on PATH")
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|p| p.join("node"))
+        .find(|p| p.is_absolute() && p.is_file())
+        .map(|p| p.display().to_string())
+        .expect("integration tests need node on PATH")
 }
 
 /// The native Claude launcher: runs the fixture helper as its child and
@@ -435,8 +443,8 @@ fn claude_hooks_record_and_recover_exact_sessions() {
         json!({"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":command,"timeout":5}]}]}}).to_string(),
     )
     .unwrap();
-    // The npm launcher is recorded as `claude` from PATH, which must find
-    // the fixture rather than a real installation.
+    // Recovery runs `claude` from PATH, which must find the fixture rather
+    // than a real installation.
     core.env(
         "PATH",
         format!(
@@ -507,8 +515,8 @@ fn claude_hooks_record_and_recover_exact_sessions() {
         if ["native", "npm"].contains(name) {
             assert_eq!(rec["session"], *sid, "{name}: {rec} {}", log());
             assert_eq!(
-                (&rec["program"], &rec["status"], &rec["executable"]),
-                (&json!("claude"), &json!("active"), &json!(native))
+                (&rec["program"], &rec["status"]),
+                (&json!("claude"), &json!("active"))
             );
         } else {
             assert!(
@@ -647,7 +655,7 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
         ),
     );
     core.env("SHELL", shell.display().to_string());
-    // Without a real claude, so a command typed by name finds only the fixture.
+    // Typed and resumed by name, `claude` must find only the fixture.
     core.env(
         "PATH",
         format!(
@@ -672,8 +680,6 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
     core.hc(&["server", "start"]);
     let mut tids = Vec::new();
     let native_path = native.display().to_string();
-    // Typed by path and by name: either way the record holds the full path
-    // as the hook sees it, from hc's foreground argv and the agent's PATH.
     for (name, sid, command) in [
         ("deliberate", DELIBERATE, native_path.as_str()),
         ("signaled", SIGNALED, "claude"),
@@ -695,12 +701,7 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
             || core.record(&address)["session"] == sid,
             log,
         );
-        let rec = core.record(&address);
-        assert_eq!(
-            (&rec["status"], &rec["executable"]),
-            (&json!("active"), &json!(native_path)),
-            "{name}"
-        );
+        assert_eq!(core.record(&address)["status"], "active", "{name}");
         tids.push(address);
     }
     let (deliberate, signaled) = (&tids[0], &tids[1]);
@@ -746,7 +747,6 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
         .map(|e| e["session"].clone())
         .collect();
     assert_eq!(resumed, [SIGNALED], "{}", log());
-    assert_eq!(core.record(signaled)["executable"], json!(native_path));
     exit(SIGNALED);
     wait_for(
         "resumed exit closed",

@@ -59,7 +59,7 @@ impl Fixture {
         };
         {
             let _l = store.lock().unwrap();
-            store.save(&json!({"version":3,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"executable":agent,"transcript":transcript,"cwd":base,"root":"1-1","env":{"CODEX_HOME":base}})).unwrap();
+            store.save(&json!({"version":3,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"root":"1-1","env":{"CODEX_HOME":base}})).unwrap();
         }
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -110,19 +110,15 @@ impl Fixture {
     }
     fn command(&self) -> Command {
         let mut c = Command::new(BIN);
-        c.env("SHELL", "/usr/bin/true")
+        // Agents resume by name: only the fixture's, never a real one.
+        c.env("PATH", format!("{}:/usr/bin:/bin", self.base.display()))
+            .env("SHELL", "/usr/bin/true")
             .env("HC_RESUME_STATE", &self.store.dir)
             .env("HC_TERMINAL_ID", "t1")
             .env("HC_TERMINAL_SOCKET", &self.socket)
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         c
-    }
-    fn set_executable(&self, path: impl Into<Value>) {
-        let mut r = self.store.read("test-core", "t1").unwrap().unwrap();
-        r["executable"] = path.into();
-        let _l = self.store.lock().unwrap();
-        self.store.save(&r).unwrap();
     }
     fn spawn(&self) -> std::process::Child {
         let c = self.command().arg("shell").spawn().unwrap();
@@ -144,7 +140,7 @@ fn wait(mut check: impl FnMut() -> bool) {
 fn shutdown_preserves_attempt_and_exits_by_signal() {
     let f = Fixture::new();
     let mut child = f.spawn();
-    wait(|| f.base.as_path().join("launched").exists());
+    wait(|| f.base.join("launched").exists());
     unsafe {
         libc::kill(child.id() as i32, libc::SIGTERM);
     }
@@ -158,7 +154,7 @@ fn shutdown_preserves_attempt_and_exits_by_signal() {
 #[test]
 fn failed_launch_is_claimed_once_and_falls_back_to_shell() {
     let f = Fixture::new();
-    f.set_executable("/does/not/exist");
+    fs::remove_file(f.base.join("codex")).unwrap();
     let mut child = f.spawn();
     wait(|| child.try_wait().unwrap().is_some());
     assert!(child.wait().unwrap().success());
@@ -183,7 +179,7 @@ fn relative_shell_path_does_not_resolve_in_the_recorded_workspace() {
         .unwrap();
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    f.set_executable("/does/not/exist");
+    fs::remove_file(f.base.join("codex")).unwrap();
     let mut c = f.command();
     let mut child = c
         .arg("shell")
@@ -212,10 +208,7 @@ fn invalid_hook_is_nonblocking_and_has_no_stdout() {
 #[test]
 fn resumed_agent_failure_keeps_record_without_retry() {
     let f = Fixture::new();
-    let agent = f.base.as_path().join("failing-codex");
-    fs::write(&agent, "#!/bin/sh\nexit 3\n").unwrap();
-    fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
-    f.set_executable(json!(agent));
+    fs::write(f.base.join("codex"), "#!/bin/sh\nexit 3\n").unwrap();
     let mut child = f.spawn();
     wait(|| child.try_wait().unwrap().is_some());
     let r = f.store.read("test-core", "t1").unwrap().unwrap();

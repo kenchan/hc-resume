@@ -81,8 +81,8 @@ outside the terminal and cannot be recorded. Unless you already define a
 themselves.
 
 Select only the harnesses you use. There is no configuration file: a recovered
-agent runs the same executable, found when it started, with the same
-configuration directory variables.
+agent is run by name from the terminal's `PATH`, with the configuration
+directory variables it was started with.
 
 Review the newly installed hooks in your agent. Codex requires trusting the
 specific hook through `/hooks`. The installer never changes hook trust.

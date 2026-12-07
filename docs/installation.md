@@ -10,12 +10,12 @@ are the usual user directories. Hooks go into the agent configuration
 directories that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` select in the installing
 shell (`~/.codex` and `~/.claude` when unset).
 
-hc-resume has no configuration file. Each record keeps what recovery needs from
-the agent's own launch: the absolute executable it ran (as started, or found in
-the agent's `PATH`) and the variables that selected its configuration. Recovery
-reuses exactly those, so a resumed agent runs the same program with the same
-configuration and login as the original. After recovery, or when nothing is
-recovered, the terminal runs `SHELL` (or the account's login shell).
+hc-resume has no configuration file. Recovery runs `claude` or `codex` by name
+from the terminal's `PATH`, as typing it would, and sets exactly the variables
+that selected the agent's configuration when it started, which each record
+keeps. A resumed agent therefore uses the same configuration and login as the
+original. After recovery, or when nothing is recovered, the terminal runs
+`SHELL` (or the account's login shell).
 
 The generated launcher pins the hc-resume state location and exports its own
 path as `HC_RESUME_LAUNCHER`, which `hc-resume init` embeds in the prompt hook. It references
@@ -93,11 +93,9 @@ location needs no configuration.
   `hc update`) so that `hc` and the core use the same build. The core reads
   `~/.config/herdr-core/config.toml`, where the installer adds its `shell`
   block.
-- The core's `PATH` is usually minimal, so recovery does not look agents up:
-  it runs the absolute path recorded when the agent started, including
-  Homebrew (`/opt/homebrew/bin`), npm global or mise installations. The
-  recovered agent otherwise runs with the core's environment, which may not
-  include your login shell's `PATH` additions.
+- hc gives its terminals your login environment, so a recovered agent is found
+  through the same `PATH` as one you type, including Homebrew
+  (`/opt/homebrew/bin`), npm global or mise installations.
 - The launcher is installed in `~/.local/bin`, which is not on macOS's default
   `PATH`. Add it before the init line (for example `path=(~/.local/bin $path)`
   in `~/.zshrc`), or call the launcher by its full path:
@@ -114,7 +112,7 @@ manages logout lingering itself. Recovery runs inside the core's recreated
 terminals, so it begins whenever the core starts again. hc-resume installs no
 service and nothing of it runs in the background.
 
-Recovered agents run with the core's environment. Agents must be able to load
+Recovered agents run with the environment hc gives the terminal. Agents must be able to load
 their normal authentication/configuration without relying on a variable set
 only in an interactive shell.
 

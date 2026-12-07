@@ -20,9 +20,7 @@ intentional behavior change.
 ## Recovery invariants
 
 - Resume a validated exact conversation ID, never the latest conversation in a
-  directory. Build argv directly: a record supplies only the absolute agent
-  executable it was started as and the harness's own environment variables,
-  never arguments or a shell command.
+  directory. Build argv directly; records must not supply executable commands.
 - Use only agent hooks, the shell extension (`init` snippet, recovery wrapper)
   and hc's API; no `/proc` or other OS-specific process inspection.
 - Bind records to hc's core ID, the terminal address and its `created_ms`, and

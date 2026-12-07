@@ -106,20 +106,15 @@ fn harness_detection_and_exact_resume() {
         Harness::Codex
     );
     assert!(record_harness(&json!({"session":SID})).is_err());
-    assert!(Harness::Codex.resume("tools/codex", SID).is_err());
     assert_eq!(
-        Harness::Codex.resume("/bin/codex", SID).unwrap(),
-        vec!["/bin/codex", "--no-daemon", "resume", SID]
+        Harness::Codex.resume(SID).unwrap(),
+        vec!["codex", "--no-daemon", "resume", SID]
     );
     assert_eq!(
-        Harness::Claude.resume("/bin/claude", SID).unwrap(),
-        vec!["/bin/claude", "--resume", SID]
+        Harness::Claude.resume(SID).unwrap(),
+        vec!["claude", "--resume", SID]
     );
-    assert!(Harness::Claude.resume("/bin/claude", "--continue").is_err());
-    assert_eq!(
-        Harness::Claude.executable(&["/opt/claude".into(), "--model".into()]),
-        Some("/opt/claude".into())
-    );
+    assert!(Harness::Claude.resume("--continue").is_err());
     assert!(Harness::parse("../../plugin").is_err());
 }
 #[test]

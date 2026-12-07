@@ -163,7 +163,7 @@ impl Fixture {
     fn seed(&self) {
         fs::write(
             &self.record,
-            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"executable":self.base.join("codex"),"program":"codex","status":"active","root":"9-1","cwd":self.base,"transcript":self.transcript,"env":{"CODEX_HOME":self.base.join("cx")}}).to_string(),
+            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"program":"codex","status":"active","root":"9-1","cwd":self.base,"transcript":self.transcript,"env":{"CODEX_HOME":self.base.join("cx")}}).to_string(),
         )
         .unwrap();
     }
@@ -350,7 +350,6 @@ fn print_mode_claude_inside_claude_cannot_replace_its_record() {
     let mut f = Fixture::new();
     let b = f.base.clone();
     *f.core.argv.lock().unwrap() = json!(["claude"]);
-    f.script("claude", "");
     let transcript = |sid: &str| b.join(format!("cl/projects/test/{sid}.jsonl"));
     fs::write(
         transcript(SID),
@@ -368,11 +367,6 @@ fn print_mode_claude_inside_claude_cannot_replace_its_record() {
         read(&f.record)["env"],
         json!({"CLAUDE_CONFIG_DIR":b.join("cl")}),
         "only the agent's own variables"
-    );
-    assert_eq!(
-        read(&f.record)["executable"],
-        json!(b.join("claude")),
-        "found in the agent's PATH"
     );
     assert_eq!(hook(&mut f, SID2, "startup"), SID, "nested claude -p");
     assert_eq!(hook(&mut f, SID2, "clear"), SID2, "switch within the owner");
@@ -404,8 +398,7 @@ fn resumed_agent_can_switch_after_a_previous_signal_exit() {
     .unwrap();
     f.script(
         "codex",
-        // Without codex in PATH, only the record knows the executable.
-        "PATH=/usr/bin:/bin \"$RESUME_BIN\" hook --agent codex < \"$FIX/switch.json\"\ntouch \"$FIX/switched\"\nwhile [ ! -f \"$FIX/quit\" ]; do /bin/sleep .1; done\n",
+        "\"$RESUME_BIN\" hook --agent codex < \"$FIX/switch.json\"\ntouch \"$FIX/switched\"\nwhile [ ! -f \"$FIX/quit\" ]; do /bin/sleep .1; done\n",
     );
     let (shell, log) = f.spawn(&["shell"], None);
     wait_for("resumed agent switched", || b.join("switched").exists());
@@ -417,7 +410,6 @@ fn resumed_agent_can_switch_after_a_previous_signal_exit() {
         fs::read_to_string(&log).unwrap()
     );
     assert!(saved["agent_exit"].is_null());
-    assert_eq!(saved["executable"], json!(b.join("codex")));
     fs::write(b.join("quit"), "").unwrap();
     assert_eq!(f.wait_child(shell), 0);
 }

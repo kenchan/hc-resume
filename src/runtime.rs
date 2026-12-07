@@ -147,15 +147,9 @@ pub fn register(store: &Store, request: Registration<'_>) -> Result<()> {
     // The recovery wrapper supervises the resumed agent, so it stays the
     // terminal's foreground process instead of the agent.
     let resumed = owner && t["foreground"]["pid"] == t["pid"] && !root.is_null();
-    let foreground = argv(&t["foreground"]["argv"]);
-    let executable = if harness.matches(&foreground) {
-        harness.executable(&foreground)
-    } else if hook && resumed {
-        old["executable"].as_str().map(str::to_owned)
-    } else {
+    if !harness.matches(&argv(&t["foreground"]["argv"])) && !(hook && resumed) {
         bail!("foreground is not {}", harness.name());
     }
-    .ok_or_else(|| anyhow!("{} executable not found", harness.name()))?;
     // A print-mode agent run by the owner's own tools starts a new process in
     // the same terminal while the owner stays in the foreground; only the
     // owner may switch conversations. A new foreground process replaces it.
@@ -176,7 +170,7 @@ pub fn register(store: &Store, request: Registration<'_>) -> Result<()> {
         && !root.is_null()
         && old["attempt_root"] == root
         && now() - old["attempt_at"].as_f64().unwrap_or(0.0) < ATTEMPT_WINDOW_SECS;
-    let mut r = json!({"version":3,"program":harness.name(),"core_id":core,"terminal":terminal,"created_ms":t["created_ms"],"session":session,"executable":executable,"transcript":path,"cwd":cwd,"root":root,"foreground":t["foreground"]["pid"],"status":if attempt {"attempting"} else {"active"},"updated":now()});
+    let mut r = json!({"version":3,"program":harness.name(),"core_id":core,"terminal":terminal,"created_ms":t["created_ms"],"session":session,"transcript":path,"cwd":cwd,"root":root,"foreground":t["foreground"]["pid"],"status":if attempt {"attempting"} else {"active"},"updated":now()});
     if !agent_env.is_empty() {
         r["env"] = json!(agent_env);
     }
@@ -325,9 +319,7 @@ fn select(store: &Store, terminal: &str, root: &str) -> Result<Option<Value>> {
     if !recovery_eligible(&r, &t, &json!(core)) {
         return Ok(None);
     }
-    let harness = record_harness(&r)?;
-    harness.resume(text(&r, "executable")?, text(&r, "session")?)?;
-    harness.transcript(
+    record_harness(&r)?.transcript(
         &r["env"],
         text(&r, "session")?,
         Some(text(&r, "transcript")?),
@@ -347,7 +339,7 @@ fn select(store: &Store, terminal: &str, root: &str) -> Result<Option<Value>> {
 fn run_selected(store: &Store, terminal: &str, selected: &Value) -> Result<()> {
     env::set_current_dir(text(selected, "cwd")?)?;
     let harness = record_harness(selected)?;
-    let args = harness.resume(text(selected, "executable")?, text(selected, "session")?)?;
+    let args = harness.resume(text(selected, "session")?)?;
     log(format!(
         "{terminal}: resuming {} {}",
         harness.name(),
