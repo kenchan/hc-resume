@@ -70,6 +70,9 @@ impl Fixture {
             while !d.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // Accepted sockets inherit the listener's non-blocking
+                        // mode on macOS, so a read could race the request.
+                        stream.set_nonblocking(false).unwrap();
                         let mut line = String::new();
                         BufReader::new(stream.try_clone().unwrap())
                             .read_line(&mut line)
