@@ -6,9 +6,13 @@ reboots the host. To upgrade from 0.1.0, run its `hc-resume uninstall` first,
 then install this version.
 
 Paths follow `XDG_CONFIG_HOME` and `XDG_STATE_HOME`; defaults
-are the usual user directories. Agent configuration directories follow
-`CODEX_HOME` and `CLAUDE_CONFIG_DIR` when initially configured. Existing
-hc-resume configuration values are preserved on reinstall.
+are the usual user directories. Hooks go into the agent configuration
+directories that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` select in the installing
+shell (`~/.codex` and `~/.claude` when unset). hc-resume itself does not store
+these directories: each record keeps the variables the agent was started with,
+and recovery sets exactly those, so a resumed agent uses the same configuration
+and login as the original. Existing hc-resume configuration values are
+preserved on reinstall.
 
 The generated launcher pins hc-resume config/state locations and exports its own
 path as `HC_RESUME_LAUNCHER`, which `hc-resume init` embeds in the prompt hook. It references

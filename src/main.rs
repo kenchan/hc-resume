@@ -127,16 +127,19 @@ fn run(action: Action) -> Result<()> {
                 .into_iter()
                 .filter_map(|(k, v)| v.map(|v| (k.into(), v)))
                 .collect();
+            let agents: Vec<Harness> = args
+                .agents
+                .iter()
+                .map(|s| Harness::parse(s))
+                .collect::<Result<_>>()?;
+            let agent_env = agents.iter().flat_map(|h| h.capture_env()).collect();
             let opts = install::Options {
                 home,
                 config_root,
                 state_root: state_root.clone(),
                 source: env::current_exe()?,
-                agents: args
-                    .agents
-                    .iter()
-                    .map(|s| Harness::parse(s))
-                    .collect::<Result<_>>()?,
+                agents,
+                agent_env,
                 binaries,
             };
             let plan = install::plan_install(&opts)?;
@@ -187,30 +190,23 @@ fn run(action: Action) -> Result<()> {
             }
             Ok(())
         }
-        other => {
-            let cfg = read_json(&config_path()?)?;
-            match other {
-                Action::Hook { agent } => runtime::hook(&cfg, &store, Harness::parse(&agent)?),
-                Action::Record {
-                    agent,
-                    terminal,
-                    session,
-                } => runtime::register(
-                    &cfg,
-                    &store,
-                    runtime::Registration {
-                        terminal: &terminal,
-                        session: &session,
-                        transcript: None,
-                        cwd: None,
-                        hook: false,
-                        fresh_start: false,
-                        harness: Harness::parse(&agent)?,
-                    },
-                ),
-                _ => unreachable!(),
-            }
-        }
+        Action::Hook { agent } => runtime::hook(&store, Harness::parse(&agent)?),
+        Action::Record {
+            agent,
+            terminal,
+            session,
+        } => runtime::register(
+            &store,
+            runtime::Registration {
+                terminal: &terminal,
+                session: &session,
+                transcript: None,
+                cwd: None,
+                hook: false,
+                fresh_start: false,
+                harness: Harness::parse(&agent)?,
+            },
+        ),
     }
 }
 fn main() {

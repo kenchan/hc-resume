@@ -18,6 +18,8 @@ pub struct Options {
     pub state_root: PathBuf,
     pub source: PathBuf,
     pub agents: Vec<Harness>,
+    /// The installing shell's agent variables, which locate the hook files.
+    pub agent_env: Value,
     pub binaries: BTreeMap<String, String>,
 }
 fn json_or(path: &Path) -> Result<Value> {
@@ -86,10 +88,7 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
                 which(name).unwrap_or(path_string(&o.home.join(".local/bin").join(name)))
             ));
         }
-        map.entry(h.home_key()).or_insert(json!(
-            env::var(h.home_env()).unwrap_or(path_string(&o.home.join(format!(".{name}"))))
-        ));
-        let path = Path::new(text(&cfg, &h.home_key())?).join(h.hook_file());
+        let path = h.home_in(&o.agent_env, &o.home).join(h.hook_file());
         let mut doc = json_or(&path)?;
         let obj = doc
             .as_object_mut()

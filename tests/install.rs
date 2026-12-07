@@ -12,6 +12,7 @@ fn options(home: &Path) -> Options {
         state_root: home.join("state"),
         source: std::env::current_exe().unwrap(),
         agents: vec![Harness::Codex, Harness::Claude],
+        agent_env: json!({"CODEX_HOME":home.join("codex"),"CLAUDE_CONFIG_DIR":home.join("claude")}),
         binaries: [
             ("hc", "/usr/bin/true"),
             ("codex", "/opt/codex"),
@@ -21,11 +22,12 @@ fn options(home: &Path) -> Options {
         .into(),
     }
 }
+/// Agent homes from an earlier version's config, which no longer locate hooks.
 fn configure(o: &Options) {
     fs::create_dir_all(o.config_root.join("hc-resume")).unwrap();
     fs::write(
         o.config_root.join("hc-resume/config.json"),
-        json!({"codex_home":o.home.join("codex"),"claude_home":o.home.join("claude")}).to_string(),
+        json!({"codex_home":o.home.join("stale"),"claude_home":o.home.join("stale")}).to_string(),
     )
     .unwrap();
 }
@@ -104,6 +106,20 @@ fn install_is_private_idempotent_and_preserves_settings() {
         "existing-hook"
     );
     assert!(!removed.contains(&state));
+    assert!(!o.home.join("stale").exists());
+}
+#[test]
+fn hooks_follow_the_installing_shells_agent_variables() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut o = options(temp.path());
+    o.agent_env = json!({});
+    let plan = install::plan_install(&o).unwrap();
+    for hooks in [".codex/hooks.json", ".claude/settings.json"] {
+        assert!(plan.contains_key(&o.home.join(hooks)), "{hooks}");
+    }
+    let cfg: Value =
+        serde_json::from_slice(&plan[&o.config_root.join("hc-resume/config.json")].0).unwrap();
+    assert!(cfg.get("claude_home").is_none() && cfg.get("codex_home").is_none());
 }
 #[test]
 fn dry_run_creates_nothing() {

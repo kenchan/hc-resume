@@ -57,7 +57,7 @@ impl Fixture {
         let cfg = base.join("config.json");
         fs::write(
             &cfg,
-            json!({"codex":agent,"codex_home":base,"shell":["/usr/bin/true"]}).to_string(),
+            json!({"codex":agent,"shell":["/usr/bin/true"]}).to_string(),
         )
         .unwrap();
         let store = Store {
@@ -65,7 +65,7 @@ impl Fixture {
         };
         {
             let _l = store.lock().unwrap();
-            store.save(&json!({"version":3,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"root":"1-1"})).unwrap();
+            store.save(&json!({"version":3,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"root":"1-1","env":{"CODEX_HOME":base}})).unwrap();
         }
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();

@@ -260,7 +260,12 @@ fn recovers_exact_session_once(program: &str) {
         .unwrap();
         t
     };
-    core.config(json!({"codex": fake, "codex_home": codex_home, "claude": fake, "claude_home": base.join("claude-home")}));
+    core.config(json!({"codex": fake, "claude": fake}));
+    let agent_env = if program == "claude" {
+        json!({"CLAUDE_CONFIG_DIR": base.join("claude-home")})
+    } else {
+        json!({"CODEX_HOME": codex_home})
+    };
 
     core.hc(&["server", "start"]);
     let t = core.run("recovery-test", &["--keep"]);
@@ -281,7 +286,7 @@ fn recovers_exact_session_once(program: &str) {
             .save(&json!({
                 "version": 3, "program": program, "terminal": address, "status": "active",
                 "core_id": core_id, "created_ms": t["created_ms"], "root": null,
-                "session": SID, "cwd": base, "transcript": transcript,
+                "session": SID, "cwd": base, "transcript": transcript, "env": agent_env,
             }))
             .unwrap();
     }
@@ -439,7 +444,7 @@ fn claude_hooks_record_and_recover_exact_sessions() {
         json!({"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":command,"timeout":5}]}]}}).to_string(),
     )
     .unwrap();
-    core.config(json!({"claude": native, "claude_home": base.join("claude")}));
+    core.config(json!({"claude": native}));
     core.env(
         "CLAUDE_CONFIG_DIR",
         base.join("claude").display().to_string(),
@@ -634,8 +639,7 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
         ),
     )
     .unwrap();
-    core.config(json!({"claude": native, "claude_home": base.join("claude"),
-                       "shell": ["/bin/bash", "--rcfile", rc, "-i"]}));
+    core.config(json!({"claude": native, "shell": ["/bin/bash", "--rcfile", rc, "-i"]}));
     core.env(
         "CLAUDE_CONFIG_DIR",
         base.join("claude").display().to_string(),

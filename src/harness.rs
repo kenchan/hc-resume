@@ -1,8 +1,8 @@
 use crate::text;
 use anyhow::{bail, Result};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::{
-    fs,
+    env, fs,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
 };
@@ -26,13 +26,36 @@ impl Harness {
             Self::Claude => "claude",
         }
     }
-    pub fn home_key(self) -> String {
-        format!("{}_home", self.name())
-    }
-    pub fn home_env(self) -> &'static str {
+    /// Variables that select the agent's configuration directory, and with it
+    /// its credentials: Claude keeps a separate keychain entry whenever
+    /// `CLAUDE_CONFIG_DIR` is set, even to the default directory. They are
+    /// recorded as the agent saw them and restored only when recorded.
+    pub fn recorded_env(self) -> &'static [&'static str] {
         match self {
-            Self::Codex => "CODEX_HOME",
-            Self::Claude => "CLAUDE_CONFIG_DIR",
+            Self::Codex => &["CODEX_HOME"],
+            Self::Claude => &["CLAUDE_CONFIG_DIR"],
+        }
+    }
+    /// The recorded variables set in this process; empty ones count as unset.
+    pub fn capture_env(self) -> Map<String, Value> {
+        self.recorded_env()
+            .iter()
+            .filter_map(|k| {
+                env::var(k)
+                    .ok()
+                    .filter(|v| !v.is_empty())
+                    .map(|v| ((*k).to_owned(), json!(v)))
+            })
+            .collect()
+    }
+    /// The configuration directory the agent uses with the variables in `env`.
+    pub fn home_in(self, env: &Value, home: &Path) -> PathBuf {
+        match env[self.recorded_env()[0]]
+            .as_str()
+            .filter(|v| !v.is_empty())
+        {
+            Some(dir) => dir.into(),
+            None => home.join(format!(".{}", self.name())),
         }
     }
     pub fn hook_file(self) -> &'static str {
@@ -97,13 +120,13 @@ impl Harness {
     }
     pub fn transcript(
         self,
-        cfg: &Value,
+        env: &Value,
         session: &str,
         supplied: Option<&str>,
         pending: bool,
     ) -> Result<(PathBuf, Value)> {
         let session = uuid::Uuid::parse_str(session)?.to_string();
-        let base = resolve_missing(&Path::new(text(cfg, &self.home_key())?).join(
+        let base = resolve_missing(&self.home_in(env, &crate::home()?).join(
             if self == Self::Codex {
                 "sessions"
             } else {

@@ -153,7 +153,7 @@ impl Fixture {
         let b = &f.base;
         fs::write(
             b.join("config.json"),
-            json!({"codex_home":b.join("cx"),"claude_home":b.join("cl"),"codex":b.join("codex"),"shell":[b.join("shell")]}).to_string(),
+            json!({"codex":b.join("codex"),"shell":[b.join("shell")]}).to_string(),
         )
         .unwrap();
         f
@@ -168,7 +168,7 @@ impl Fixture {
     fn seed(&self) {
         fs::write(
             &self.record,
-            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"program":"codex","status":"active","root":"9-1","cwd":self.base,"transcript":self.transcript}).to_string(),
+            json!({"terminal":"t1","core_id":"core","created_ms":123,"session":SID,"program":"codex","status":"active","root":"9-1","cwd":self.base,"transcript":self.transcript,"env":{"CODEX_HOME":self.base.join("cx")}}).to_string(),
         )
         .unwrap();
     }
@@ -195,6 +195,9 @@ impl Fixture {
             .env("HC_RESUME_ROOT", ROOT)
             .env("HC_RESUME_CONFIG", b.join("config.json"))
             .env("HC_RESUME_STATE", b.join("records"))
+            .env("HOME", b)
+            .env("CODEX_HOME", b.join("cx"))
+            .env("CLAUDE_CONFIG_DIR", b.join("cl"))
             .stdin(if payload.is_some() {
                 Stdio::piped()
             } else {
@@ -365,6 +368,11 @@ fn print_mode_claude_inside_claude_cannot_replace_its_record() {
         read(&f.record)["session"].clone()
     };
     assert_eq!(hook(&mut f, SID, "startup"), SID);
+    assert_eq!(
+        read(&f.record)["env"],
+        json!({"CLAUDE_CONFIG_DIR":b.join("cl")}),
+        "only the agent's own variables"
+    );
     assert_eq!(hook(&mut f, SID2, "startup"), SID, "nested claude -p");
     assert_eq!(hook(&mut f, SID2, "clear"), SID2, "switch within the owner");
     // No prompt saw the owner exit (no init line, or a sub-shell), but a new
@@ -409,4 +417,39 @@ fn resumed_agent_can_switch_after_a_previous_signal_exit() {
     assert!(saved["agent_exit"].is_null());
     fs::write(b.join("quit"), "").unwrap();
     assert_eq!(f.wait_child(shell), 0);
+}
+
+#[test]
+fn resumed_agent_gets_its_variables_only_as_recorded() {
+    for recorded in [true, false] {
+        let mut f = Fixture::new();
+        let b = f.base.clone();
+        f.seed();
+        // Recorded spelled differently from what the wrapper inherits.
+        let recorded_home = format!("{}/./cx", b.display());
+        if recorded {
+            let mut r = read(&f.record);
+            r["env"]["CODEX_HOME"] = json!(recorded_home);
+            fs::write(&f.record, r.to_string()).unwrap();
+        } else {
+            // An agent started without CODEX_HOME used the default home.
+            let transcript = b.join(format!(".codex/sessions/{SID}.jsonl"));
+            fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+            fs::copy(&f.transcript, &transcript).unwrap();
+            let mut r = read(&f.record);
+            r.as_object_mut().unwrap().remove("env");
+            r["transcript"] = json!(transcript);
+            fs::write(&f.record, r.to_string()).unwrap();
+        }
+        f.core.wrapper.store(true, Ordering::SeqCst);
+        f.script("codex", "echo \"${CODEX_HOME-unset}\" > \"$FIX/seen\"\n");
+        let (shell, _) = f.spawn(&["shell"], None);
+        assert_eq!(f.wait_child(shell), 0);
+        let expected = if recorded {
+            recorded_home
+        } else {
+            "unset".into()
+        };
+        assert_eq!(fs::read_to_string(b.join("seen")).unwrap().trim(), expected);
+    }
 }
