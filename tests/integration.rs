@@ -647,6 +647,14 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
         ),
     );
     core.env("SHELL", shell.display().to_string());
+    // Without a real claude, so a command typed by name finds only the fixture.
+    core.env(
+        "PATH",
+        format!(
+            "{}:/usr/bin:/bin:/usr/sbin:/sbin",
+            base.join("bin").display()
+        ),
+    );
     core.env(
         "CLAUDE_CONFIG_DIR",
         base.join("claude").display().to_string(),
@@ -663,7 +671,13 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
 
     core.hc(&["server", "start"]);
     let mut tids = Vec::new();
-    for (name, sid) in [("deliberate", DELIBERATE), ("signaled", SIGNALED)] {
+    let native_path = native.display().to_string();
+    // Typed by path and by name: either way the record holds the full path
+    // as the hook sees it, from hc's foreground argv and the agent's PATH.
+    for (name, sid, command) in [
+        ("deliberate", DELIBERATE, native_path.as_str()),
+        ("signaled", SIGNALED, "claude"),
+    ] {
         let address = core.run(name, &["--keep", "--no-parent"])["address"]
             .as_str()
             .unwrap()
@@ -674,18 +688,19 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
             || core.foreground(name).as_deref() == Some("bash"),
             log,
         );
-        core.hc(&[
-            "send",
-            name,
-            &format!("{} --session-id {sid}", native.display()),
-        ]);
+        core.hc(&["send", name, &format!("{command} --session-id {sid}")]);
         wait_for(
             &format!("{name} recorded"),
             15,
             || core.record(&address)["session"] == sid,
             log,
         );
-        assert_eq!(core.record(&address)["status"], "active");
+        let rec = core.record(&address);
+        assert_eq!(
+            (&rec["status"], &rec["executable"]),
+            (&json!("active"), &json!(native_path)),
+            "{name}"
+        );
         tids.push(address);
     }
     let (deliberate, signaled) = (&tids[0], &tids[1]);
@@ -731,6 +746,7 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
         .map(|e| e["session"].clone())
         .collect();
     assert_eq!(resumed, [SIGNALED], "{}", log());
+    assert_eq!(core.record(signaled)["executable"], json!(native_path));
     exit(SIGNALED);
     wait_for(
         "resumed exit closed",
