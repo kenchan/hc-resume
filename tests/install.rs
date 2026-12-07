@@ -13,16 +13,9 @@ fn options(home: &Path) -> Options {
         source: std::env::current_exe().unwrap(),
         agents: vec![Harness::Codex, Harness::Claude],
         agent_env: json!({"CODEX_HOME":home.join("codex"),"CLAUDE_CONFIG_DIR":home.join("claude")}),
-        binaries: [
-            ("hc", "/usr/bin/true"),
-            ("codex", "/opt/codex"),
-            ("claude", "/opt/claude"),
-        ]
-        .map(|(k, v)| (k.into(), v.into()))
-        .into(),
     }
 }
-/// Agent homes from an earlier version's config, which no longer locate hooks.
+/// An earlier version's config, which installation no longer reads or writes.
 fn configure(o: &Options) {
     fs::create_dir_all(o.config_root.join("hc-resume")).unwrap();
     fs::write(
@@ -77,24 +70,6 @@ fn install_is_private_idempotent_and_preserves_settings() {
             .len(),
         2
     );
-    o.binaries.insert("claude".into(), "/new/claude".into());
-    let plan = install::plan_install(&o).unwrap();
-    install::apply_plan(&plan, &state, false).unwrap();
-    assert_eq!(
-        read_json(&o.config_root.join("hc-resume/config.json")).unwrap()["claude"],
-        "/new/claude"
-    );
-    o.binaries.insert("claude".into(), "bin/claude".into());
-    let plan = install::plan_install(&o).unwrap();
-    install::apply_plan(&plan, &state, false).unwrap();
-    assert_eq!(
-        read_json(&o.config_root.join("hc-resume/config.json")).unwrap()["claude"],
-        std::env::current_dir()
-            .unwrap()
-            .join("bin/claude")
-            .to_str()
-            .unwrap()
-    );
     let (plan, removed) = install::plan_uninstall(&state.join("install.json")).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
     let doc = read_json(&hooks).unwrap();
@@ -107,6 +82,10 @@ fn install_is_private_idempotent_and_preserves_settings() {
     );
     assert!(!removed.contains(&state));
     assert!(!o.home.join("stale").exists());
+    assert_eq!(
+        read_json(&o.config_root.join("hc-resume/config.json")).unwrap()["claude_home"],
+        json!(o.home.join("stale"))
+    );
 }
 #[test]
 fn hooks_follow_the_installing_shells_agent_variables() {
@@ -117,16 +96,13 @@ fn hooks_follow_the_installing_shells_agent_variables() {
     for hooks in [".codex/hooks.json", ".claude/settings.json"] {
         assert!(plan.contains_key(&o.home.join(hooks)), "{hooks}");
     }
-    let cfg: Value =
-        serde_json::from_slice(&plan[&o.config_root.join("hc-resume/config.json")].0).unwrap();
-    assert!(cfg.get("claude_home").is_none() && cfg.get("codex_home").is_none());
+    assert!(!plan.contains_key(&o.config_root.join("hc-resume/config.json")));
 }
 #[test]
 fn dry_run_creates_nothing() {
     let temp = tempfile::tempdir().unwrap();
     let mut o = options(&temp.path().join("home"));
     o.config_root = temp.path().join("config");
-    configure(&o);
     let plan = install::plan_install(&o).unwrap();
     install::apply_plan(&plan, &o.state_root.join("hc-resume"), true).unwrap();
     assert!(!o.home.exists());
@@ -135,7 +111,6 @@ fn dry_run_creates_nothing() {
 fn custom_shell_and_edited_managed_shell_are_protected() {
     let temp = tempfile::tempdir().unwrap();
     let o = options(temp.path());
-    configure(&o);
     let core = o.config_root.join("herdr-core/config.toml");
     fs::create_dir_all(core.parent().unwrap()).unwrap();
     fs::write(&core, "shell = [\"zsh\"]\n").unwrap();
@@ -163,7 +138,6 @@ fn shell_quoting_keeps_plain_paths_and_escapes_quotes() {
 fn failed_install_does_not_publish_shell_and_uninstall_can_resume() {
     let temp = tempfile::tempdir().unwrap();
     let o = options(temp.path());
-    configure(&o);
     let state = o.state_root.join("hc-resume");
     let core = o.config_root.join("herdr-core/config.toml");
     fs::create_dir_all(core.parent().unwrap()).unwrap();
@@ -197,7 +171,6 @@ fn failed_install_does_not_publish_shell_and_uninstall_can_resume() {
 fn reinstall_replaces_stale_managed_hook_and_keeps_others() {
     let temp = tempfile::tempdir().unwrap();
     let o = options(temp.path());
-    configure(&o);
     let state = o.state_root.join("hc-resume");
     install::apply_plan(&install::plan_install(&o).unwrap(), &state, false).unwrap();
     let path = o.home.join("codex/hooks.json");

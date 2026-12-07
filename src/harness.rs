@@ -103,9 +103,18 @@ impl Harness {
                 || (a.starts_with("-p") && !a.starts_with("--"))
         })
     }
-    pub fn resume(self, cfg: &Value, session: &str) -> Result<Vec<String>> {
+    /// The executable to record for `foreground`: its own path, or the name
+    /// it was started by looked up in this (the agent's) PATH. The core that
+    /// runs recovery has only a minimal PATH.
+    pub fn executable(self, foreground: &[String]) -> Option<String> {
+        match foreground.first().filter(|a| basename(a) == self.name()) {
+            Some(path) if Path::new(path).is_absolute() => Some(path.clone()),
+            Some(name) if !name.contains('/') => which(name),
+            _ => which(self.name()),
+        }
+    }
+    pub fn resume(self, bin: &str, session: &str) -> Result<Vec<String>> {
         let id = uuid::Uuid::parse_str(session)?.to_string();
-        let bin = text(cfg, self.name())?;
         // Recovery starts in the recorded working directory, where a relative
         // path would run a file from that workspace.
         if !Path::new(bin).is_absolute() {
@@ -204,6 +213,14 @@ impl Harness {
         }
         bail!("no matching interactive {} transcript", self.name())
     }
+}
+/// `name` in PATH; relative entries are skipped, as they depend on the cwd.
+pub fn which(name: &str) -> Option<String> {
+    env::split_paths(&env::var_os("PATH")?)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(name))
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
 }
 pub fn basename(s: &str) -> &str {
     Path::new(s)

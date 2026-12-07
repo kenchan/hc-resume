@@ -101,24 +101,25 @@ fn harness_detection_and_exact_resume() {
             "{args:?}"
         );
     }
-    let cfg = json!({"codex":"/bin/codex","claude":"/bin/claude"});
     assert_eq!(
         record_harness(&json!({"program":"codex","session":SID})).unwrap(),
         Harness::Codex
     );
     assert!(record_harness(&json!({"session":SID})).is_err());
-    assert!(Harness::Codex
-        .resume(&json!({"codex":"tools/codex"}), SID)
-        .is_err());
+    assert!(Harness::Codex.resume("tools/codex", SID).is_err());
     assert_eq!(
-        Harness::Codex.resume(&cfg, SID).unwrap(),
+        Harness::Codex.resume("/bin/codex", SID).unwrap(),
         vec!["/bin/codex", "--no-daemon", "resume", SID]
     );
     assert_eq!(
-        Harness::Claude.resume(&cfg, SID).unwrap(),
+        Harness::Claude.resume("/bin/claude", SID).unwrap(),
         vec!["/bin/claude", "--resume", SID]
     );
-    assert!(Harness::Claude.resume(&cfg, "--continue").is_err());
+    assert!(Harness::Claude.resume("/bin/claude", "--continue").is_err());
+    assert_eq!(
+        Harness::Claude.executable(&["/opt/claude".into(), "--model".into()]),
+        Some("/opt/claude".into())
+    );
     assert!(Harness::parse("../../plugin").is_err());
 }
 #[test]

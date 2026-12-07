@@ -8,24 +8,24 @@ then install this version.
 Paths follow `XDG_CONFIG_HOME` and `XDG_STATE_HOME`; defaults
 are the usual user directories. Hooks go into the agent configuration
 directories that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` select in the installing
-shell (`~/.codex` and `~/.claude` when unset). hc-resume itself does not store
-these directories: each record keeps the variables the agent was started with,
-and recovery sets exactly those, so a resumed agent uses the same configuration
-and login as the original. Existing hc-resume configuration values are
-preserved on reinstall.
+shell (`~/.codex` and `~/.claude` when unset).
 
-The generated launcher pins hc-resume config/state locations and exports its own
+hc-resume has no configuration file. Each record keeps what recovery needs from
+the agent's own launch: the absolute executable it ran (as started, or found in
+the agent's `PATH`) and the variables that selected its configuration. Recovery
+reuses exactly those, so a resumed agent runs the same program with the same
+configuration and login as the original. After recovery, or when nothing is
+recovered, the terminal runs `SHELL` (or the account's login shell).
+
+The generated launcher pins the hc-resume state location and exports its own
 path as `HC_RESUME_LAUNCHER`, which `hc-resume init` embeds in the prompt hook. It references
 the native binary copied to `~/.local/lib/hc-resume/hc-resume`. The source
-checkout can be moved after installation. Agent executable
-locations are configurable in `hc-resume/config.json` and initially discovered
-from PATH (or supplied with installer flags).
+checkout can be moved after installation.
 
 The installer creates:
 
-- `~/.local/bin/hc-resume` (launcher with pinned config/state)
+- `~/.local/bin/hc-resume` (launcher with pinned state)
 - `~/.local/lib/hc-resume/hc-resume` (Rust binary)
-- `hc-resume/config.json` under the config directory
 - A marked `shell` block in `herdr-core/config.toml`
 - Selected agent SessionStart hooks, preserving unrelated keys and handlers
 - An install manifest and private backups under the hc-resume state directory
@@ -93,11 +93,11 @@ location needs no configuration.
   `hc update`) so that `hc` and the core use the same build. The core reads
   `~/.config/herdr-core/config.toml`, where the installer adds its `shell`
   block.
-- Agent paths are discovered from `PATH` at installation and must be absolute;
-  Homebrew (`/opt/homebrew/bin`), npm global or mise installations work. Pass
-  `--codex`/`--claude` when the installer's `PATH` differs from your shell's.
-  The recovered agent runs with the core's environment, which may not include
-  your login shell's `PATH` additions.
+- The core's `PATH` is usually minimal, so recovery does not look agents up:
+  it runs the absolute path recorded when the agent started, including
+  Homebrew (`/opt/homebrew/bin`), npm global or mise installations. The
+  recovered agent otherwise runs with the core's environment, which may not
+  include your login shell's `PATH` additions.
 - The launcher is installed in `~/.local/bin`, which is not on macOS's default
   `PATH`. Add it before the init line (for example `path=(~/.local/bin $path)`
   in `~/.zshrc`), or call the launcher by its full path:

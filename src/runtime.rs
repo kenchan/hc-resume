@@ -147,9 +147,15 @@ pub fn register(store: &Store, request: Registration<'_>) -> Result<()> {
     // The recovery wrapper supervises the resumed agent, so it stays the
     // terminal's foreground process instead of the agent.
     let resumed = owner && t["foreground"]["pid"] == t["pid"] && !root.is_null();
-    if !harness.matches(&argv(&t["foreground"]["argv"])) && !(hook && resumed) {
+    let foreground = argv(&t["foreground"]["argv"]);
+    let executable = if harness.matches(&foreground) {
+        harness.executable(&foreground)
+    } else if hook && resumed {
+        old["executable"].as_str().map(str::to_owned)
+    } else {
         bail!("foreground is not {}", harness.name());
     }
+    .ok_or_else(|| anyhow!("{} executable not found", harness.name()))?;
     // A print-mode agent run by the owner's own tools starts a new process in
     // the same terminal while the owner stays in the foreground; only the
     // owner may switch conversations. A new foreground process replaces it.
@@ -170,7 +176,7 @@ pub fn register(store: &Store, request: Registration<'_>) -> Result<()> {
         && !root.is_null()
         && old["attempt_root"] == root
         && now() - old["attempt_at"].as_f64().unwrap_or(0.0) < ATTEMPT_WINDOW_SECS;
-    let mut r = json!({"version":3,"program":harness.name(),"core_id":core,"terminal":terminal,"created_ms":t["created_ms"],"session":session,"transcript":path,"cwd":cwd,"root":root,"foreground":t["foreground"]["pid"],"status":if attempt {"attempting"} else {"active"},"updated":now()});
+    let mut r = json!({"version":3,"program":harness.name(),"core_id":core,"terminal":terminal,"created_ms":t["created_ms"],"session":session,"executable":executable,"transcript":path,"cwd":cwd,"root":root,"foreground":t["foreground"]["pid"],"status":if attempt {"attempting"} else {"active"},"updated":now()});
     if !agent_env.is_empty() {
         r["env"] = json!(agent_env);
     }
@@ -319,7 +325,9 @@ fn select(store: &Store, terminal: &str, root: &str) -> Result<Option<Value>> {
     if !recovery_eligible(&r, &t, &json!(core)) {
         return Ok(None);
     }
-    record_harness(&r)?.transcript(
+    let harness = record_harness(&r)?;
+    harness.resume(text(&r, "executable")?, text(&r, "session")?)?;
+    harness.transcript(
         &r["env"],
         text(&r, "session")?,
         Some(text(&r, "transcript")?),
@@ -336,10 +344,10 @@ fn select(store: &Store, terminal: &str, root: &str) -> Result<Option<Value>> {
     store.save(&r)?;
     Ok(Some(r))
 }
-fn run_selected(cfg: &Value, store: &Store, terminal: &str, selected: &Value) -> Result<()> {
+fn run_selected(store: &Store, terminal: &str, selected: &Value) -> Result<()> {
     env::set_current_dir(text(selected, "cwd")?)?;
     let harness = record_harness(selected)?;
-    let args = harness.resume(cfg, text(selected, "session")?)?;
+    let args = harness.resume(text(selected, "executable")?, text(selected, "session")?)?;
     log(format!(
         "{terminal}: resuming {} {}",
         harness.name(),
@@ -432,14 +440,25 @@ fn run_selected(cfg: &Value, store: &Store, terminal: &str, selected: &Value) ->
     }
     Ok(())
 }
-pub fn shell(cfg: Result<Value>, store: &Store) -> Result<()> {
-    let cfg = match cfg {
-        Ok(cfg) => cfg,
-        Err(e) => {
-            log(format!("config unavailable; opening default shell: {e}"));
-            json!({"shell":[env::var("SHELL").unwrap_or("/bin/sh".into())]})
+/// The shell hc would start without hc-resume: `SHELL`, else the login shell.
+fn user_shell() -> String {
+    if let Some(shell) = env::var("SHELL").ok().filter(|s| !s.is_empty()) {
+        return shell;
+    }
+    // SAFETY: getpwuid returns null or a record valid until the next call,
+    // copied out immediately.
+    unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if !pw.is_null() && !(*pw).pw_shell.is_null() {
+            let shell = std::ffi::CStr::from_ptr((*pw).pw_shell).to_string_lossy();
+            if !shell.is_empty() {
+                return shell.into_owned();
+            }
         }
-    };
+    }
+    "/bin/sh".into()
+}
+pub fn shell(store: &Store) -> Result<()> {
     signal(libc::SIGTERM, stop as *const () as libc::sighandler_t);
     signal(libc::SIGHUP, stop as *const () as libc::sighandler_t);
     signal(libc::SIGINT, noop as *const () as libc::sighandler_t);
@@ -447,15 +466,15 @@ pub fn shell(cfg: Result<Value>, store: &Store) -> Result<()> {
     let root = new_root_token();
     env::set_var(ROOT_ENV, &root);
     env::remove_var(CORE_ENV);
-    let mut args = argv(&cfg["shell"]);
+    let mut shell = user_shell();
     // Recovery changes into the recorded working directory, so resolve a
     // relative shell path against the terminal's own directory first.
-    if let Some(first) = args.first_mut().filter(|a| a.contains('/')) {
-        *first = std::path::absolute(&*first)?.to_string_lossy().into_owned();
+    if shell.contains('/') {
+        shell = std::path::absolute(&shell)?.to_string_lossy().into_owned();
     }
     let terminal = env::var("HC_TERMINAL_ID").unwrap_or_default();
     let result = select(store, &terminal, &root).and_then(|r| match r {
-        Some(r) if !stopping() => run_selected(&cfg, store, &terminal, &r),
+        Some(r) if !stopping() => run_selected(store, &terminal, &r),
         _ => Ok(()),
     });
     if let Err(e) = result {
@@ -467,8 +486,5 @@ pub fn shell(cfg: Result<Value>, store: &Store) -> Result<()> {
     for s in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT] {
         signal(s, libc::SIG_DFL);
     }
-    if args.is_empty() {
-        bail!("configured shell is empty");
-    }
-    Err(Command::new(&args[0]).args(&args[1..]).exec().into())
+    Err(Command::new(&shell).exec().into())
 }

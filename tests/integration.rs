@@ -1,7 +1,7 @@
 //! Real hc recovery in private cores; agents are simulated, hooks and shells
 //! are real. Run with `HC_BIN=/path/to/hc make integration`; these tests never
 //! touch the user's core, records or agent settings.
-use hc_resume::{install::shell_quote, install::which, store::Store};
+use hc_resume::{harness::which, install::shell_quote, store::Store};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -98,7 +98,8 @@ impl Core {
             ("XDG_RUNTIME_DIR".into(), p("runtime")),
             ("HC_SOCKET".into(), p("core.sock")),
             ("HC_RESUME_STATE".into(), p("records")),
-            ("HC_RESUME_CONFIG".into(), p("config.json")),
+            // The shell hc-resume opens; also keeps the user's shell out.
+            ("SHELL".into(), "/bin/bash".into()),
         ];
         Core {
             hc,
@@ -107,16 +108,6 @@ impl Core {
             names: Vec::new(),
             _dir: dir,
         }
-    }
-
-    /// The hc-resume configuration every test core shares.
-    fn config(&self, extra: Value) -> Value {
-        let mut cfg = json!({"shell": ["/bin/bash"]});
-        for (k, v) in extra.as_object().unwrap() {
-            cfg[k] = v.clone();
-        }
-        fs::write(self.base.join("config.json"), cfg.to_string()).unwrap();
-        cfg
     }
 
     fn env(&mut self, key: &str, value: impl Into<String>) {
@@ -260,7 +251,6 @@ fn recovers_exact_session_once(program: &str) {
         .unwrap();
         t
     };
-    core.config(json!({"codex": fake, "claude": fake}));
     let agent_env = if program == "claude" {
         json!({"CLAUDE_CONFIG_DIR": base.join("claude-home")})
     } else {
@@ -287,6 +277,7 @@ fn recovers_exact_session_once(program: &str) {
                 "version": 3, "program": program, "terminal": address, "status": "active",
                 "core_id": core_id, "created_ms": t["created_ms"], "root": null,
                 "session": SID, "cwd": base, "transcript": transcript, "env": agent_env,
+                "executable": fake,
             }))
             .unwrap();
     }
@@ -444,7 +435,15 @@ fn claude_hooks_record_and_recover_exact_sessions() {
         json!({"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":command,"timeout":5}]}]}}).to_string(),
     )
     .unwrap();
-    core.config(json!({"claude": native}));
+    // The npm launcher is recorded as `claude` from PATH, which must find
+    // the fixture rather than a real installation.
+    core.env(
+        "PATH",
+        format!(
+            "{}:/usr/bin:/bin:/usr/sbin:/sbin",
+            base.join("claude-bin").display()
+        ),
+    );
     core.env(
         "CLAUDE_CONFIG_DIR",
         base.join("claude").display().to_string(),
@@ -508,8 +507,8 @@ fn claude_hooks_record_and_recover_exact_sessions() {
         if ["native", "npm"].contains(name) {
             assert_eq!(rec["session"], *sid, "{name}: {rec} {}", log());
             assert_eq!(
-                (&rec["program"], &rec["status"]),
-                (&json!("claude"), &json!("active"))
+                (&rec["program"], &rec["status"], &rec["executable"]),
+                (&json!("claude"), &json!("active"), &json!(native))
             );
         } else {
             assert!(
@@ -639,7 +638,15 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
         ),
     )
     .unwrap();
-    core.config(json!({"claude": native, "shell": ["/bin/bash", "--rcfile", rc, "-i"]}));
+    let shell = base.join("shell");
+    executable(
+        &shell,
+        &format!(
+            "#!/bin/sh\n[ $# -gt 0 ] && exec /bin/bash \"$@\"\nexec /bin/bash --rcfile {} -i\n",
+            shell_quote(&rc.display().to_string())
+        ),
+    );
+    core.env("SHELL", shell.display().to_string());
     core.env(
         "CLAUDE_CONFIG_DIR",
         base.join("claude").display().to_string(),

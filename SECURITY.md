@@ -8,9 +8,10 @@ Recovery records contain session IDs, transcript paths, working directories and
 process identities. They are private local files, not uploaded. Installer backups
 may contain existing agent settings; keep them private and outside the repository.
 
-Records select only explicitly registered adapters. They cannot specify arbitrary
-resume commands. Adapter code validates transcript location/identity and builds
-argv without a shell. Original launch flags, including permission-bypass flags,
+Records select only explicitly registered adapters. They hold the absolute
+executable the agent was started as and the adapter's own configuration
+variables, never arguments or shell commands. Adapter code validates transcript
+location/identity and builds argv without a shell. Original launch flags, including permission-bypass flags,
 are not replayed. Existing agent configuration still applies.
 
 The trusted boundary is the local user account and its files. Another process

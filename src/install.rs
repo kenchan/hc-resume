@@ -3,7 +3,7 @@ use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    env, fs,
+    fs,
     io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -20,7 +20,6 @@ pub struct Options {
     pub agents: Vec<Harness>,
     /// The installing shell's agent variables, which locate the hook files.
     pub agent_env: Value,
-    pub binaries: BTreeMap<String, String>,
 }
 fn json_or(path: &Path) -> Result<Value> {
     if path.exists() {
@@ -44,34 +43,18 @@ pub fn shell_quote(s: &str) -> String {
     }
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
-pub fn which(s: &str) -> Option<String> {
-    env::split_paths(&env::var_os("PATH")?)
-        .filter(|p| p.is_absolute())
-        .map(|p| p.join(s))
-        .find(|p| p.is_file())
-        .map(|p| p.to_string_lossy().into_owned())
-}
 fn path_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 pub fn plan_install(o: &Options) -> Result<Plan> {
-    let config_path = o.config_root.join("hc-resume/config.json");
     let state = o.state_root.join("hc-resume");
     let old = json_or(&state.join("install.json"))?;
-    let mut cfg = json_or(&config_path)?;
-    let cfg_map = cfg
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("config must be an object"))?;
-    cfg_map
-        .entry("shell")
-        .or_insert(json!([env::var("SHELL").unwrap_or("/bin/sh".into())]));
     let launcher = o.home.join(".local/bin/hc-resume");
     let binary = o.home.join(".local/lib/hc-resume/hc-resume");
     let mut plan = Plan::new();
     plan.insert(binary.clone(), (fs::read(&o.source)?, 0o755));
     let launch = format!(
-        "#!/bin/sh\nexport HC_RESUME_CONFIG={}\nexport HC_RESUME_STATE={}\nexport HC_RESUME_LAUNCHER={}\nexec {} \"$@\"\n",
-        shell_quote(&path_string(&config_path)),
+        "#!/bin/sh\nexport HC_RESUME_STATE={}\nexport HC_RESUME_LAUNCHER={}\nexec {} \"$@\"\n",
         shell_quote(&path_string(&state)),
         shell_quote(&path_string(&launcher)),
         shell_quote(&path_string(&binary))
@@ -80,14 +63,6 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
     let mut entries = Vec::new();
     for h in &o.agents {
         let name = h.name();
-        let map = cfg.as_object_mut().unwrap();
-        if let Some(bin) = o.binaries.get(name) {
-            map.insert(name.into(), json!(path_string(&std::path::absolute(bin)?)));
-        } else {
-            map.entry(name).or_insert(json!(
-                which(name).unwrap_or(path_string(&o.home.join(".local/bin").join(name)))
-            ));
-        }
         let path = h.home_in(&o.agent_env, &o.home).join(h.hook_file());
         let mut doc = json_or(&path)?;
         let obj = doc
@@ -142,7 +117,6 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
         add_json(&mut plan, path.clone(), &doc)?;
         entries.push(json!({"path":path,"command":command}));
     }
-    add_json(&mut plan, config_path, &cfg)?;
     let core = o.config_root.join("herdr-core/config.toml");
     let original = if core.exists() {
         fs::read_to_string(&core)?
