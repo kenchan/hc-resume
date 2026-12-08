@@ -1,11 +1,7 @@
 use anyhow::{bail, Result};
 use clap::{Args, Parser, Subcommand};
-use hc_resume::{
-    config_path, harness::Harness, home, install, read_json, runtime, state_path, store::Store,
-    string,
-};
+use hc_resume::{harness::Harness, home, install, runtime, state_path, store::Store, string};
 use std::{
-    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -61,10 +57,6 @@ struct Install {
     #[arg(long,num_args=1..,default_values=["codex","claude"])]
     agents: Vec<String>,
     #[arg(long)]
-    codex: Option<String>,
-    #[arg(long)]
-    claude: Option<String>,
-    #[arg(long)]
     dry_run: bool,
 }
 fn run(action: Action) -> Result<()> {
@@ -100,7 +92,7 @@ fn run(action: Action) -> Result<()> {
             }
             Ok(())
         }
-        Action::Shell => runtime::shell(config_path().and_then(|p| read_json(&p)), &store),
+        Action::Shell => runtime::shell(&store),
         Action::Settle { status } => runtime::settle(&store, status),
         Action::Init { shell, no_codex } => {
             let launcher = env::var("HC_RESUME_LAUNCHER")
@@ -123,21 +115,19 @@ fn run(action: Action) -> Result<()> {
             let state_root = env::var_os("XDG_STATE_HOME")
                 .map(PathBuf::from)
                 .unwrap_or(home.join(".local/state"));
-            let binaries: BTreeMap<_, _> = [("codex", args.codex), ("claude", args.claude)]
-                .into_iter()
-                .filter_map(|(k, v)| v.map(|v| (k.into(), v)))
-                .collect();
+            let agents: Vec<Harness> = args
+                .agents
+                .iter()
+                .map(|s| Harness::parse(s))
+                .collect::<Result<_>>()?;
+            let agent_env = agents.iter().flat_map(|h| h.capture_env()).collect();
             let opts = install::Options {
                 home,
                 config_root,
                 state_root: state_root.clone(),
                 source: env::current_exe()?,
-                agents: args
-                    .agents
-                    .iter()
-                    .map(|s| Harness::parse(s))
-                    .collect::<Result<_>>()?,
-                binaries,
+                agents,
+                agent_env,
             };
             let plan = install::plan_install(&opts)?;
             let state = state_root.join("hc-resume");
@@ -187,30 +177,23 @@ fn run(action: Action) -> Result<()> {
             }
             Ok(())
         }
-        other => {
-            let cfg = read_json(&config_path()?)?;
-            match other {
-                Action::Hook { agent } => runtime::hook(&cfg, &store, Harness::parse(&agent)?),
-                Action::Record {
-                    agent,
-                    terminal,
-                    session,
-                } => runtime::register(
-                    &cfg,
-                    &store,
-                    runtime::Registration {
-                        terminal: &terminal,
-                        session: &session,
-                        transcript: None,
-                        cwd: None,
-                        hook: false,
-                        fresh_start: false,
-                        harness: Harness::parse(&agent)?,
-                    },
-                ),
-                _ => unreachable!(),
-            }
-        }
+        Action::Hook { agent } => runtime::hook(&store, Harness::parse(&agent)?),
+        Action::Record {
+            agent,
+            terminal,
+            session,
+        } => runtime::register(
+            &store,
+            runtime::Registration {
+                terminal: &terminal,
+                session: &session,
+                transcript: None,
+                cwd: None,
+                hook: false,
+                fresh_start: false,
+                harness: Harness::parse(&agent)?,
+            },
+        ),
     }
 }
 fn main() {

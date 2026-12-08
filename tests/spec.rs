@@ -101,24 +101,20 @@ fn harness_detection_and_exact_resume() {
             "{args:?}"
         );
     }
-    let cfg = json!({"codex":"/bin/codex","claude":"/bin/claude"});
     assert_eq!(
         record_harness(&json!({"program":"codex","session":SID})).unwrap(),
         Harness::Codex
     );
     assert!(record_harness(&json!({"session":SID})).is_err());
-    assert!(Harness::Codex
-        .resume(&json!({"codex":"tools/codex"}), SID)
-        .is_err());
     assert_eq!(
-        Harness::Codex.resume(&cfg, SID).unwrap(),
-        vec!["/bin/codex", "--no-daemon", "resume", SID]
+        Harness::Codex.resume(SID).unwrap(),
+        vec!["codex", "--no-daemon", "resume", SID]
     );
     assert_eq!(
-        Harness::Claude.resume(&cfg, SID).unwrap(),
-        vec!["/bin/claude", "--resume", SID]
+        Harness::Claude.resume(SID).unwrap(),
+        vec!["claude", "--resume", SID]
     );
-    assert!(Harness::Claude.resume(&cfg, "--continue").is_err());
+    assert!(Harness::Claude.resume("--continue").is_err());
     assert!(Harness::parse("../../plugin").is_err());
 }
 #[test]
@@ -127,7 +123,7 @@ fn codex_transcript_must_match_interactive_metadata() {
     let dir = tmp.path().join("sessions");
     fs::create_dir(&dir).unwrap();
     let path = dir.join(format!("rollout-{SID}.jsonl"));
-    let cfg = json!({"codex_home":tmp.path()});
+    let env = json!({"CODEX_HOME":tmp.path()});
     for (source, id, valid) in [
         ("cli", SID, true),
         ("vscode", SID, true),
@@ -142,7 +138,7 @@ fn codex_transcript_must_match_interactive_metadata() {
         )
         .unwrap();
         assert_eq!(
-            Harness::Codex.transcript(&cfg, SID, None, false).is_ok(),
+            Harness::Codex.transcript(&env, SID, None, false).is_ok(),
             valid
         );
     }
@@ -153,17 +149,17 @@ fn claude_pending_main_transcript_and_containment() {
     let dir = tmp.path().join("projects/-test");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{SID}.jsonl"));
-    let cfg = json!({"claude_home":tmp.path()});
+    let env = json!({"CLAUDE_CONFIG_DIR":tmp.path()});
     let supplied = path.to_str();
     assert!(Harness::Claude
-        .transcript(&cfg, SID, supplied, true)
+        .transcript(&env, SID, supplied, true)
         .is_ok());
     assert!(Harness::Claude
-        .transcript(&cfg, SID, supplied, false)
+        .transcript(&env, SID, supplied, false)
         .is_err());
     fs::write(&path, "").unwrap();
     assert!(Harness::Claude
-        .transcript(&cfg, SID, supplied, true)
+        .transcript(&env, SID, supplied, true)
         .is_ok());
     fs::write(
         &path,
@@ -175,7 +171,7 @@ fn claude_pending_main_transcript_and_containment() {
     .unwrap();
     assert_eq!(
         Harness::Claude
-            .transcript(&cfg, SID, supplied, false)
+            .transcript(&env, SID, supplied, false)
             .unwrap()
             .1["cwd"],
         "/tmp"
@@ -186,14 +182,14 @@ fn claude_pending_main_transcript_and_containment() {
     )
     .unwrap();
     assert!(Harness::Claude
-        .transcript(&cfg, SID, supplied, false)
+        .transcript(&env, SID, supplied, false)
         .is_err());
     for p in [
         dir.join("subagents").join(format!("{SID}.jsonl")),
         tmp.path().join(format!("{SID}.jsonl")),
     ] {
         assert!(Harness::Claude
-            .transcript(&cfg, SID, p.to_str(), true)
+            .transcript(&env, SID, p.to_str(), true)
             .is_err());
     }
     fs::remove_file(&path).unwrap();
@@ -201,7 +197,7 @@ fn claude_pending_main_transcript_and_containment() {
     fs::write(&outside, json!({"sessionId":SID}).to_string()).unwrap();
     symlink(outside, &path).unwrap();
     assert!(Harness::Claude
-        .transcript(&cfg, SID, supplied, false)
+        .transcript(&env, SID, supplied, false)
         .is_err());
 }
 

@@ -1,4 +1,4 @@
-use hc_resume::{read_json, store::Store};
+use hc_resume::store::Store;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -16,7 +16,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_hc-resume");
 const SID: &str = "11111111-1111-1111-1111-111111111111";
 struct Fixture {
     _dir: tempfile::TempDir,
-    cfg: std::path::PathBuf,
+    base: std::path::PathBuf,
     socket: std::path::PathBuf,
     store: Store,
     root: Arc<AtomicU32>,
@@ -54,18 +54,12 @@ impl Fixture {
         )
         .unwrap();
         fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
-        let cfg = base.join("config.json");
-        fs::write(
-            &cfg,
-            json!({"codex":agent,"codex_home":base,"shell":["/usr/bin/true"]}).to_string(),
-        )
-        .unwrap();
         let store = Store {
             dir: base.join("records"),
         };
         {
             let _l = store.lock().unwrap();
-            store.save(&json!({"version":3,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"root":"1-1"})).unwrap();
+            store.save(&json!({"version":3,"program":"codex","terminal":"t1","status":"active","core_id":"test-core","created_ms":1,"session":SID,"transcript":transcript,"cwd":base,"root":"1-1","env":{"CODEX_HOME":base}})).unwrap();
         }
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -76,6 +70,9 @@ impl Fixture {
             while !d.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // Accepted sockets inherit the listener's non-blocking
+                        // mode on macOS, so a read could race the request.
+                        stream.set_nonblocking(false).unwrap();
                         let mut line = String::new();
                         BufReader::new(stream.try_clone().unwrap())
                             .read_line(&mut line)
@@ -102,8 +99,8 @@ impl Fixture {
             }
         });
         Self {
+            base: base.to_owned(),
             _dir: dir,
-            cfg,
             socket,
             store,
             root,
@@ -113,7 +110,9 @@ impl Fixture {
     }
     fn command(&self) -> Command {
         let mut c = Command::new(BIN);
-        c.env("HC_RESUME_CONFIG", &self.cfg)
+        // Agents resume by name: only the fixture's, never a real one.
+        c.env("PATH", format!("{}:/usr/bin:/bin", self.base.display()))
+            .env("SHELL", "/usr/bin/true")
             .env("HC_RESUME_STATE", &self.store.dir)
             .env("HC_TERMINAL_ID", "t1")
             .env("HC_TERMINAL_SOCKET", &self.socket)
@@ -141,7 +140,7 @@ fn wait(mut check: impl FnMut() -> bool) {
 fn shutdown_preserves_attempt_and_exits_by_signal() {
     let f = Fixture::new();
     let mut child = f.spawn();
-    wait(|| f.cfg.parent().unwrap().join("launched").exists());
+    wait(|| f.base.join("launched").exists());
     unsafe {
         libc::kill(child.id() as i32, libc::SIGTERM);
     }
@@ -155,9 +154,7 @@ fn shutdown_preserves_attempt_and_exits_by_signal() {
 #[test]
 fn failed_launch_is_claimed_once_and_falls_back_to_shell() {
     let f = Fixture::new();
-    let mut cfg = read_json(&f.cfg).unwrap();
-    cfg["codex"] = json!("/does/not/exist");
-    fs::write(&f.cfg, cfg.to_string()).unwrap();
+    fs::remove_file(f.base.join("codex")).unwrap();
     let mut child = f.spawn();
     wait(|| child.try_wait().unwrap().is_some());
     assert!(child.wait().unwrap().success());
@@ -171,7 +168,7 @@ fn failed_launch_is_claimed_once_and_falls_back_to_shell() {
 #[test]
 fn relative_shell_path_does_not_resolve_in_the_recorded_workspace() {
     let f = Fixture::new();
-    let workspace = f.cfg.parent().unwrap();
+    let workspace = f.base.as_path();
     let start = tempfile::tempdir().unwrap();
     for (dir, marker) in [(workspace, "workspace"), (start.path(), "start")] {
         let shell = dir.join("login-shell");
@@ -182,12 +179,14 @@ fn relative_shell_path_does_not_resolve_in_the_recorded_workspace() {
         .unwrap();
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    let mut cfg = read_json(&f.cfg).unwrap();
-    cfg["codex"] = json!("/does/not/exist");
-    cfg["shell"] = json!(["./login-shell"]);
-    fs::write(&f.cfg, cfg.to_string()).unwrap();
+    fs::remove_file(f.base.join("codex")).unwrap();
     let mut c = f.command();
-    let mut child = c.arg("shell").current_dir(start.path()).spawn().unwrap();
+    let mut child = c
+        .arg("shell")
+        .env("SHELL", "./login-shell")
+        .current_dir(start.path())
+        .spawn()
+        .unwrap();
     f.root.store(child.id(), Ordering::SeqCst);
     wait(|| child.try_wait().unwrap().is_some());
     assert_eq!(
@@ -200,7 +199,7 @@ fn invalid_hook_is_nonblocking_and_has_no_stdout() {
     let temp = tempfile::tempdir().unwrap();
     let out = Command::new(BIN)
         .args(["hook", "--agent", "claude"])
-        .env("HC_RESUME_CONFIG", temp.path().join("missing"))
+        .env("HC_RESUME_STATE", temp.path())
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -209,12 +208,7 @@ fn invalid_hook_is_nonblocking_and_has_no_stdout() {
 #[test]
 fn resumed_agent_failure_keeps_record_without_retry() {
     let f = Fixture::new();
-    let agent = f.cfg.parent().unwrap().join("failing-codex");
-    fs::write(&agent, "#!/bin/sh\nexit 3\n").unwrap();
-    fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut cfg = read_json(&f.cfg).unwrap();
-    cfg["codex"] = json!(agent);
-    fs::write(&f.cfg, cfg.to_string()).unwrap();
+    fs::write(f.base.join("codex"), "#!/bin/sh\nexit 3\n").unwrap();
     let mut child = f.spawn();
     wait(|| child.try_wait().unwrap().is_some());
     let r = f.store.read("test-core", "t1").unwrap().unwrap();

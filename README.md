@@ -80,9 +80,9 @@ outside the terminal and cannot be recorded. Unless you already define a
 (skip it with `--no-codex`). Scripts and hc templates must pass `--no-daemon`
 themselves.
 
-The installer discovers binaries through `PATH`; override with `--codex`
-or `--claude` followed by an absolute executable path. Select only the harnesses
-you use. Missing agent binaries may be installed later, but cannot be resumed yet.
+Select only the harnesses you use. There is no configuration file: a recovered
+agent is run by name from the terminal's `PATH`, with the configuration
+directory variables it was started with.
 
 Review the newly installed hooks in your agent. Codex requires trusting the
 specific hook through `/hooks`. The installer never changes hook trust.

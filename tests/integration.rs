@@ -1,7 +1,7 @@
 //! Real hc recovery in private cores; agents are simulated, hooks and shells
 //! are real. Run with `HC_BIN=/path/to/hc make integration`; these tests never
 //! touch the user's core, records or agent settings.
-use hc_resume::{install::shell_quote, install::which, store::Store};
+use hc_resume::{install::shell_quote, store::Store};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -98,7 +98,8 @@ impl Core {
             ("XDG_RUNTIME_DIR".into(), p("runtime")),
             ("HC_SOCKET".into(), p("core.sock")),
             ("HC_RESUME_STATE".into(), p("records")),
-            ("HC_RESUME_CONFIG".into(), p("config.json")),
+            // The shell hc-resume opens; also keeps the user's shell out.
+            ("SHELL".into(), "/bin/bash".into()),
         ];
         Core {
             hc,
@@ -107,16 +108,6 @@ impl Core {
             names: Vec::new(),
             _dir: dir,
         }
-    }
-
-    /// The hc-resume configuration every test core shares.
-    fn config(&self, extra: Value) -> Value {
-        let mut cfg = json!({"shell": ["/bin/bash"]});
-        for (k, v) in extra.as_object().unwrap() {
-            cfg[k] = v.clone();
-        }
-        fs::write(self.base.join("config.json"), cfg.to_string()).unwrap();
-        cfg
     }
 
     fn env(&mut self, key: &str, value: impl Into<String>) {
@@ -236,6 +227,11 @@ fn recovers_exact_session_once(program: &str) {
             shell_quote(&marker.display().to_string())
         ),
     );
+    // Resumed by name from PATH: the fake, never a real installation.
+    core.env(
+        "PATH",
+        format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", base.display()),
+    );
     let codex_home = base.join("codex-home");
     let claude_project = base.join("claude-home/projects/-test");
     fs::create_dir_all(codex_home.join("sessions")).unwrap();
@@ -260,7 +256,11 @@ fn recovers_exact_session_once(program: &str) {
         .unwrap();
         t
     };
-    core.config(json!({"codex": fake, "codex_home": codex_home, "claude": fake, "claude_home": base.join("claude-home")}));
+    let agent_env = if program == "claude" {
+        json!({"CLAUDE_CONFIG_DIR": base.join("claude-home")})
+    } else {
+        json!({"CODEX_HOME": codex_home})
+    };
 
     core.hc(&["server", "start"]);
     let t = core.run("recovery-test", &["--keep"]);
@@ -281,7 +281,7 @@ fn recovers_exact_session_once(program: &str) {
             .save(&json!({
                 "version": 3, "program": program, "terminal": address, "status": "active",
                 "core_id": core_id, "created_ms": t["created_ms"], "root": null,
-                "session": SID, "cwd": base, "transcript": transcript,
+                "session": SID, "cwd": base, "transcript": transcript, "env": agent_env,
             }))
             .unwrap();
     }
@@ -329,7 +329,11 @@ fn claude_recovers_exact_session_once() {
 
 /// Node from PATH as an absolute path, which the launchers below exec.
 fn node() -> String {
-    which("node").expect("integration tests need node on PATH")
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|p| p.join("node"))
+        .find(|p| p.is_absolute() && p.is_file())
+        .map(|p| p.display().to_string())
+        .expect("integration tests need node on PATH")
 }
 
 /// The native Claude launcher: runs the fixture helper as its child and
@@ -439,7 +443,15 @@ fn claude_hooks_record_and_recover_exact_sessions() {
         json!({"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":command,"timeout":5}]}]}}).to_string(),
     )
     .unwrap();
-    core.config(json!({"claude": native, "claude_home": base.join("claude")}));
+    // Recovery runs `claude` from PATH, which must find the fixture rather
+    // than a real installation.
+    core.env(
+        "PATH",
+        format!(
+            "{}:/usr/bin:/bin:/usr/sbin:/sbin",
+            base.join("claude-bin").display()
+        ),
+    );
     core.env(
         "CLAUDE_CONFIG_DIR",
         base.join("claude").display().to_string(),
@@ -634,8 +646,23 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
         ),
     )
     .unwrap();
-    core.config(json!({"claude": native, "claude_home": base.join("claude"),
-                       "shell": ["/bin/bash", "--rcfile", rc, "-i"]}));
+    let shell = base.join("shell");
+    executable(
+        &shell,
+        &format!(
+            "#!/bin/sh\n[ $# -gt 0 ] && exec /bin/bash \"$@\"\nexec /bin/bash --rcfile {} -i\n",
+            shell_quote(&rc.display().to_string())
+        ),
+    );
+    core.env("SHELL", shell.display().to_string());
+    // Typed and resumed by name, `claude` must find only the fixture.
+    core.env(
+        "PATH",
+        format!(
+            "{}:/usr/bin:/bin:/usr/sbin:/sbin",
+            base.join("bin").display()
+        ),
+    );
     core.env(
         "CLAUDE_CONFIG_DIR",
         base.join("claude").display().to_string(),
@@ -652,7 +679,11 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
 
     core.hc(&["server", "start"]);
     let mut tids = Vec::new();
-    for (name, sid) in [("deliberate", DELIBERATE), ("signaled", SIGNALED)] {
+    let native_path = native.display().to_string();
+    for (name, sid, command) in [
+        ("deliberate", DELIBERATE, native_path.as_str()),
+        ("signaled", SIGNALED, "claude"),
+    ] {
         let address = core.run(name, &["--keep", "--no-parent"])["address"]
             .as_str()
             .unwrap()
@@ -663,18 +694,14 @@ fn real_prompt_hook_settles_only_deliberate_exits() {
             || core.foreground(name).as_deref() == Some("bash"),
             log,
         );
-        core.hc(&[
-            "send",
-            name,
-            &format!("{} --session-id {sid}", native.display()),
-        ]);
+        core.hc(&["send", name, &format!("{command} --session-id {sid}")]);
         wait_for(
             &format!("{name} recorded"),
             15,
             || core.record(&address)["session"] == sid,
             log,
         );
-        assert_eq!(core.record(&address)["status"], "active");
+        assert_eq!(core.record(&address)["status"], "active", "{name}");
         tids.push(address);
     }
     let (deliberate, signaled) = (&tids[0], &tids[1]);

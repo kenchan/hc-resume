@@ -37,16 +37,6 @@ pub fn home() -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("HOME is unset"))?
         .into())
 }
-pub fn config_path() -> Result<PathBuf> {
-    Ok(env::var_os("HC_RESUME_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or(
-            env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .unwrap_or(home()?.join(".config"))
-                .join("hc-resume/config.json"),
-        ))
-}
 pub fn state_path() -> Result<PathBuf> {
     Ok(env::var_os("HC_RESUME_STATE").map(PathBuf::from).unwrap_or(
         env::var_os("XDG_STATE_HOME")
