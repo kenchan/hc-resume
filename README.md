@@ -33,8 +33,9 @@ Files are written with atomic replacement and file/directory `fsync`.
 ## Status and requirements
 
 **Alpha. Linux and macOS**, herdr-core, and fish, zsh or bash for the prompt
-hook. Building requires Rust 1.100 or newer. Tests have run with hc 0.1.22 on
-Linux (x86_64, ARM64) and macOS (ARM64); run the integration suite when using
+hook. Building requires Rust 1.100 or newer. Tests have run with hc 0.1.23 on
+Linux (x86_64) and macOS (ARM64), and with hc 0.1.22 also on Linux (ARM64);
+run the integration suite when using
 a different hc version. See [macOS notes](docs/installation.md#macos).
 
 | Harness | Resume behavior | Verification |
