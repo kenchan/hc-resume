@@ -3,11 +3,12 @@
 ## Rust tests and regressions
 
 `make check` runs `cargo test --locked`, rustfmt and Clippy with warnings
-denied. Rust 1.100+, Linux or macOS, Unix sockets and local process signals are
-required. The regressions also compile a small fixture with `cc` and drive
-fish, zsh and bash through a pseudo-terminal when they are installed (missing
-shells are skipped; `--nocapture` prints which ran). No hc, credentials or
-agent installation is needed. After dependency download, tests run without
+denied, using the toolchain pinned in `rust-toolchain.toml`. Linux or macOS,
+Unix sockets and local process signals are required. The regressions also
+compile a small fixture with `cc` and drive fish, zsh and bash through a
+pseudo-terminal when they are installed (missing shells are skipped;
+`--nocapture` prints which ran). No hc, credentials or agent installation is
+needed. After dependency download, tests run without
 network.
 
 `tests/spec/recovery.json` holds 9 `eligibility` cases (may a recreated
