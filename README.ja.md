@@ -77,6 +77,8 @@ Rust版は実hcを使ったCodex／Claudeの復元、Ctrl+C、通常終了、Cla
 - 復元開始後30秒以内の失敗・中断は `attempting` のまま残し、自動再試行を抑止します。
 - フックが実行される前に失われた会話IDは、hcだけでは復元できません。
 - 元の起動フラグは引き継がず、エージェントの現在の設定を使います。
+- 同じエージェントに別の復元手段を併用しないでください。たとえばClaudeにOSC 7577で再開コマンドを
+  通知させるアダプタ（subils/Comebackなど）を入れると、hcとhc-resumeが同じ会話を二重にresumeします。
 
 削除は、先にシェル設定から `hc-resume init` の行を外してから、`hc-resume uninstall --dry-run` で確認し、
 `hc-resume uninstall` で実行します。管理対象の設定・バイナリを削除し、記録とバックアップは残します。

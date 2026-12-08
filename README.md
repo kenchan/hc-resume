@@ -175,6 +175,10 @@ workflow. Details are in [testing](docs/testing.md).
   terminals created before installation never close theirs automatically.
 - A new session must be recorded before a crash. No reliable session ID can be
   reconstructed from hc alone if the hook never ran.
+- Do not combine it with another resume mechanism for the same agent, such as
+  an adapter that makes Claude report an OSC 7577 resume command to hc (e.g.
+  subils/Comeback): hc would resume the conversation itself, and hc-resume
+  would resume it a second time.
 - Transcript formats are upstream implementation details and can change.
 - The installed recovery binary and launcher must remain present while core
   uses them as its shell. Uninstall before deleting the installed files.
