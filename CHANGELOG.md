@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.3.0](https://github.com/kenchan/hc-resume/compare/v0.2.1...v0.3.0) - 2026-12-08
+
+- Pin the Rust toolchain and test against hc 0.1.23 by @kenchan in https://github.com/kenchan/hc-resume/pull/16
+- Resume agents with the configuration they started with, without a config file by @kenchan in https://github.com/kenchan/hc-resume/pull/15
+
 ## [v0.2.1](https://github.com/kenchan/hc-resume/compare/v0.2.0...v0.2.1) - 2026-12-02
 
 - Keep the key order of agent settings files on install by @kenchan in https://github.com/kenchan/hc-resume/pull/13
