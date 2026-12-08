@@ -46,7 +46,8 @@ intentional behavior change.
 
 ## Validation
 
-Use Rust 1.100+ on Linux or macOS. Process fixtures also need `cc`. Keep both
+Use the Rust toolchain pinned in `rust-toolchain.toml` (rustup selects it) on
+Linux or macOS. Process fixtures also need `cc`. Keep both
 platforms working: no OS-specific paths, `/proc` or per-OS process APIs.
 Choose checks for the behavior affected:
 

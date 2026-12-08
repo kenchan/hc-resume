@@ -19,20 +19,18 @@ permissions:
 # Pinned so an hc release cannot silently change CI results; bump deliberately
 # from https://releases.herdr.dev/core/latest.json.
 env:
-  HC_VERSION: 0.1.22
-  HC_ARCHIVE_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
-  HC_ARCHIVE_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
-  HC_MACOS_ARCHIVE_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-macos-aarch64.tar.gz
-  HC_MACOS_ARCHIVE_SHA256: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
+  HC_VERSION: 0.1.23
+  HC_ARCHIVE_URL: https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz
+  HC_ARCHIVE_SHA256: c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
+  HC_MACOS_ARCHIVE_URL: https://releases.herdr.dev/core/0.1.23/herdr-core-macos-aarch64.tar.gz
+  HC_MACOS_ARCHIVE_SHA256: 42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09
 
 jobs:
   unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install
       - name: Install shells for the prompt-hook regressions
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish
       - run: make check
@@ -42,9 +40,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install
       - name: Install fish for the prompt-hook regressions (zsh and bash ship with macOS)
         run: brew install fish
       - run: make check
@@ -53,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - run: rustup toolchain install
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -81,7 +77,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - run: rustup toolchain install
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

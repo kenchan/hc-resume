@@ -3,11 +3,12 @@
 ## Rust tests and regressions
 
 `make check` runs `cargo test --locked`, rustfmt and Clippy with warnings
-denied. Rust 1.100+, Linux or macOS, Unix sockets and local process signals are
-required. The regressions also compile a small fixture with `cc` and drive
-fish, zsh and bash through a pseudo-terminal when they are installed (missing
-shells are skipped; `--nocapture` prints which ran). No hc, credentials or
-agent installation is needed. After dependency download, tests run without
+denied, using the toolchain pinned in `rust-toolchain.toml`. Linux or macOS,
+Unix sockets and local process signals are required. The regressions also
+compile a small fixture with `cc` and drive fish, zsh and bash through a
+pseudo-terminal when they are installed (missing shells are skipped;
+`--nocapture` prints which ran). No hc, credentials or agent installation is
+needed. After dependency download, tests run without
 network.
 
 `tests/spec/recovery.json` holds 9 `eligibility` cases (may a recreated
@@ -67,6 +68,11 @@ zsh, fish 4.9) and `make integration` passed natively against hc 0.1.22, both
 an installed copy and the official macOS ARM64 archive; the prompt-hook driver
 there uses the system `/bin/bash` 3.2. The prompt-hook regressions also pass
 with `/bin/bash` 3.2 first on `PATH`, which is what `unit-macos` uses.
+With hc 0.1.23, `make check` and `make integration` passed natively on macOS 26
+(ARM64) against the installed copy. hc 0.1.23 starts terminals from the login
+environment, so a toolchain selected only by the caller's environment (for
+example mise's `RUSTUP_TOOLCHAIN`) is not inherited; `rust-toolchain.toml`
+selects it instead.
 
 ## CI
 

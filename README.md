@@ -33,8 +33,9 @@ Files are written with atomic replacement and file/directory `fsync`.
 ## Status and requirements
 
 **Alpha. Linux and macOS**, herdr-core, and fish, zsh or bash for the prompt
-hook. Building requires Rust 1.100 or newer. Tests have run with hc 0.1.22 on
-Linux (x86_64, ARM64) and macOS (ARM64); run the integration suite when using
+hook. Building requires Rust 1.100 or newer. Tests have run with hc 0.1.23 on
+Linux (x86_64) and macOS (ARM64), and with hc 0.1.22 also on Linux (ARM64);
+run the integration suite when using
 a different hc version. See [macOS notes](docs/installation.md#macos).
 
 | Harness | Resume behavior | Verification |
@@ -174,6 +175,10 @@ workflow. Details are in [testing](docs/testing.md).
   terminals created before installation never close theirs automatically.
 - A new session must be recorded before a crash. No reliable session ID can be
   reconstructed from hc alone if the hook never ran.
+- Do not combine it with another resume mechanism for the same agent, such as
+  an adapter that makes Claude report an OSC 7577 resume command to hc (e.g.
+  subils/Comeback): hc would resume the conversation itself, and hc-resume
+  would resume it a second time.
 - Transcript formats are upstream implementation details and can change.
 - The installed recovery binary and launcher must remain present while core
   uses them as its shell. Uninstall before deleting the installed files.

@@ -1,6 +1,8 @@
 # Contributing
 
-Use Rust 1.100+ on Linux or macOS, with rustfmt and Clippy. Start with `make check`; no
+Use rustup on Linux or macOS; it installs the toolchain, rustfmt and Clippy pinned in
+`rust-toolchain.toml`, which CI and releases also use and Dependabot updates. `rust-version`
+in `Cargo.toml` is the minimum for building from source. Start with `make check`; no
 account, agent CLI or live hc is needed. Unix sockets and local process signals must be
 available to the test process.
 
