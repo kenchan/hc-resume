@@ -95,9 +95,12 @@ fn run(action: Action) -> Result<()> {
         Action::Shell => runtime::shell(&store),
         Action::Settle { status } => runtime::settle(&store, status),
         Action::Init { shell, no_codex } => {
-            let launcher = env::var("HC_RESUME_LAUNCHER")
-                .map(PathBuf::from)
-                .or_else(|_| env::current_exe())?;
+            // The installed path outlives this process's resolved executable,
+            // which an upgrade may remove while the shell keeps running.
+            let launcher = match hc_resume::read_json(&store.dir.join("install.json")) {
+                Ok(m) => PathBuf::from(string(&m, "binary")),
+                Err(_) => env::current_exe()?,
+            };
             print!(
                 "{}",
                 hc_resume::shell_init::script(&shell, &launcher.to_string_lossy(), !no_codex)?
@@ -125,7 +128,10 @@ fn run(action: Action) -> Result<()> {
                 home,
                 config_root,
                 state_root: state_root.clone(),
-                source: env::current_exe()?,
+                binary: install::find_on_path(
+                    &env::var_os("PATH").unwrap_or_default(),
+                    &env::current_exe()?,
+                )?,
                 agents,
                 agent_env,
             };
@@ -158,18 +164,8 @@ fn run(action: Action) -> Result<()> {
                 bail!("run as your normal user, not with sudo");
             }
             let manifest = store.dir.join("install.json");
-            let (plan, remove) = install::plan_uninstall(&manifest)?;
+            let plan = install::plan_uninstall(&manifest)?;
             install::apply_plan(&plan, &store.dir, dry_run)?;
-            for p in remove.iter().filter(|p| **p != manifest) {
-                println!(
-                    "{} {}",
-                    if dry_run { "would remove" } else { "remove" },
-                    p.display()
-                );
-                if !dry_run && p.exists() {
-                    fs::remove_file(p)?;
-                }
-            }
             if !dry_run {
                 fs::remove_file(&manifest)?;
             } else {

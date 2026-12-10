@@ -2,8 +2,8 @@
 
 Run the installer as your regular user. `--dry-run` only reports paths; it does
 not create backups or directories. No service is installed. The installer never
-reboots the host. To upgrade from 0.1.0, run its `hc-resume uninstall` first,
-then install this version.
+reboots the host. To upgrade from 0.3.0 or earlier, run its
+`hc-resume uninstall` first, then install this version.
 
 Paths follow `XDG_CONFIG_HOME` and `XDG_STATE_HOME`; defaults
 are the usual user directories. Hooks go into the agent configuration
@@ -17,22 +17,23 @@ keeps. A resumed agent therefore uses the same configuration and login as the
 original. After recovery, or when nothing is recovered, the terminal runs
 `SHELL` (or the account's login shell).
 
-The generated launcher pins the hc-resume state location and exports its own
-path as `HC_RESUME_LAUNCHER`, which `hc-resume init` embeds in the prompt hook. It references
-the native binary copied to `~/.local/lib/hc-resume/hc-resume`. The source
-checkout can be moved after installation.
+Install the binary with a package manager or `cargo install`, so that `PATH`
+finds it, and run the installer from `PATH`. The installer copies nothing: it
+refuses to run unless the first `hc-resume` on `PATH` is the running executable,
+and references that path, not its resolved target, from hooks, the core shell
+and the prompt hook (`hc-resume init` reads it from the manifest). Upgrading the
+binary at that path takes effect without reinstalling. Do not install from a
+path that disappears, such as a temporary `mise exec` download or a versioned
+directory that upgrades replace.
 
 The installer creates:
 
-- `~/.local/bin/hc-resume` (launcher with pinned state)
-- `~/.local/lib/hc-resume/hc-resume` (Rust binary)
 - A marked `shell` block in `herdr-core/config.toml`
 - Selected agent SessionStart hooks, preserving unrelated keys and handlers
 - An install manifest and private backups under the hc-resume state directory
 
-Build with `cargo build --release --locked`, then use
-`./target/release/hc-resume install --dry-run` and
-`./target/release/hc-resume install`.
+From a checkout, use `cargo install --path . --locked`, then
+`hc-resume install --dry-run` and `hc-resume install`.
 
 ## Prompt hook
 
@@ -96,10 +97,6 @@ location needs no configuration.
 - hc gives its terminals your login environment, so a recovered agent is found
   through the same `PATH` as one you type, including Homebrew
   (`/opt/homebrew/bin`), npm global or mise installations.
-- The launcher is installed in `~/.local/bin`, which is not on macOS's default
-  `PATH`. Add it before the init line (for example `path=(~/.local/bin $path)`
-  in `~/.zshrc`), or call the launcher by its full path:
-  `eval "$(~/.local/bin/hc-resume init zsh)"`.
 - The default login shell is zsh: add the init line to `~/.zshrc`. The system
   `/bin/bash` 3.2, bash 5 and fish work too.
 - After a reboot, recovery begins when the core starts again, for example when
@@ -121,16 +118,17 @@ only in an interactive shell.
 Remove the `hc-resume init` line from your shell configuration first.
 `hc-resume uninstall --dry-run` reports managed changes. Without dry-run, the
 installer removes only the marked shell block and its own hook commands, then
-removes the launcher, binary and manifest. Records and backups remain. Unrelated settings are preserved.
+the manifest. Records and backups remain. Unrelated settings are preserved.
+Remove the binary afterwards with whatever installed it; removing it first
+leaves core pointing at a missing executable, and hc terminals fail to start.
 
-If the managed shell block was edited, uninstall fails before deleting the
-launcher. Remove the core reference manually rather than leaving core pointing
-at a missing executable.
+If the managed shell block was edited, uninstall fails. Remove the core
+reference manually before removing the binary.
 
 ## Interrupted operations
 
 Installation stages all writes and backups before changing existing files. It
-publishes the executable and launcher before references to them, retains a
+references only the executable it is running from, retains a
 manifest for cleanup, and rolls back committed files on ordinary write errors.
 If rollback itself fails, the error identifies private backups with a
 `restore.json` mapping. Cross-file updates cannot be atomic across power loss.

@@ -49,20 +49,22 @@ One-shot `codex exec`, `claude -p` and non-persistent Claude sessions are exclud
 Terminals must have `keep` enabled.
 
 Prebuilt Linux and macOS (x86_64 and ARM64) archives and checksums are
-produced by the [release workflow](docs/releasing.md). Extract an archive and
-run its `hc-resume install --dry-run` command, or build from source below.
+produced by the [release workflow](docs/releasing.md). Extract an archive, put
+its `hc-resume` in a directory on `PATH`, and run `hc-resume install --dry-run`,
+or build from source below.
 macOS binaries are not notarized; see [releasing](docs/releasing.md) for the
 quarantine attribute of browser downloads.
 
 ## Install from this checkout
 
-Build the binary, then review and apply the installation. The installer copies
-the binary into `~/.local/lib/hc-resume/`; the checkout is not needed at runtime.
+Install the binary where `PATH` finds it, then review and apply the
+installation. Hooks and the core shell reference that path, so upgrading the
+binary in place needs no reinstallation; the checkout is not needed at runtime.
 
 ```sh
-cargo build --release --locked
-./target/release/hc-resume install --agents codex claude --dry-run
-./target/release/hc-resume install --agents codex claude
+cargo install --path . --locked
+hc-resume install --agents codex claude --dry-run
+hc-resume install --agents codex claude
 ```
 
 Then add one line to your shell configuration. It does nothing outside hc
@@ -89,8 +91,8 @@ specific hook through `/hooks`. The installer never changes hook trust.
 Start a new session after enabling its hook.
 
 hc starts its core on demand (over SSH via `hc connect`) and manages logout
-lingering itself; hc-resume installs no service. To upgrade from 0.1.0, run its
-`hc-resume uninstall` first, then install this version.
+lingering itself; hc-resume installs no service. To upgrade from 0.3.0 or
+earlier, run its `hc-resume uninstall` first, then install this version.
 
 The installer preserves unrelated JSON settings/hooks and backs up changed files.
 It refuses to replace an existing custom core shell automatically; see
@@ -180,8 +182,8 @@ workflow. Details are in [testing](docs/testing.md).
   subils/Comeback): hc would resume the conversation itself, and hc-resume
   would resume it a second time.
 - Transcript formats are upstream implementation details and can change.
-- The installed recovery binary and launcher must remain present while core
-  uses them as its shell. Uninstall before deleting the installed files.
+- The hc-resume executable must remain present while core uses it as its
+  shell. Run `hc-resume uninstall` before removing it from `PATH`.
 
 ## Uninstall
 
@@ -191,8 +193,8 @@ hc-resume uninstall
 ```
 
 Remove the `hc-resume init` line from your shell configuration first.
-Uninstall removes only managed hooks, the managed core shell setting, launcher,
-and binary. Keeps recovery records and backups.
+Uninstall removes only managed hooks and the managed core shell setting, then
+remove the binary with whatever installed it. Keeps recovery records and backups.
 It does not kill existing core terminals. See [installation details](docs/installation.md).
 
 ## License

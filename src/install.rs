@@ -3,6 +3,8 @@ use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
+    env,
+    ffi::OsStr,
     fs,
     io::Write,
     os::unix::fs::PermissionsExt,
@@ -16,7 +18,8 @@ pub struct Options {
     pub home: PathBuf,
     pub config_root: PathBuf,
     pub state_root: PathBuf,
-    pub source: PathBuf,
+    /// The hc-resume on `PATH` that hooks and the core shell reference.
+    pub binary: PathBuf,
     pub agents: Vec<Harness>,
     /// The installing shell's agent variables, which locate the hook files.
     pub agent_env: Value,
@@ -46,20 +49,30 @@ pub fn shell_quote(s: &str) -> String {
 fn path_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
+/// The first `hc-resume` on `search_path`, which must be the running `exe`.
+/// Its path, not the resolved target, is kept: package managers repoint it on
+/// upgrade, while a resolved store or version directory may be removed.
+pub fn find_on_path(search_path: &OsStr, exe: &Path) -> Result<PathBuf> {
+    let found = env::split_paths(search_path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("hc-resume"))
+        .find(|p| fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+        .ok_or_else(|| {
+            anyhow!("hc-resume is not on PATH; install it where PATH finds it, then run that one")
+        })?;
+    if fs::canonicalize(&found)? != fs::canonicalize(exe)? {
+        bail!(
+            "the hc-resume on PATH ({}) is not this executable; run `hc-resume install` from PATH",
+            found.display()
+        );
+    }
+    Ok(found)
+}
 pub fn plan_install(o: &Options) -> Result<Plan> {
     let state = o.state_root.join("hc-resume");
     let old = json_or(&state.join("install.json"))?;
-    let launcher = o.home.join(".local/bin/hc-resume");
-    let binary = o.home.join(".local/lib/hc-resume/hc-resume");
+    let binary = &o.binary;
     let mut plan = Plan::new();
-    plan.insert(binary.clone(), (fs::read(&o.source)?, 0o755));
-    let launch = format!(
-        "#!/bin/sh\nexport HC_RESUME_STATE={}\nexport HC_RESUME_LAUNCHER={}\nexec {} \"$@\"\n",
-        shell_quote(&path_string(&state)),
-        shell_quote(&path_string(&launcher)),
-        shell_quote(&path_string(&binary))
-    );
-    plan.insert(launcher.clone(), (launch.into_bytes(), 0o755));
     let mut entries = Vec::new();
     for h in &o.agents {
         let name = h.name();
@@ -78,10 +91,7 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
             .or_insert(json!([]))
             .as_array_mut()
             .ok_or_else(|| anyhow!("SessionStart must be an array"))?;
-        let command = format!(
-            "{} hook --agent {name}",
-            shell_quote(&path_string(&launcher))
-        );
+        let command = format!("{} hook --agent {name}", shell_quote(&path_string(binary)));
         let managed: Vec<&str> = old["hooks"]
             .as_array()
             .into_iter()
@@ -129,7 +139,7 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
     }
     let block = format!(
         "{BEGIN}shell = {}\n{END}",
-        serde_json::to_string(&json!([launcher, "shell"]))?
+        serde_json::to_string(&json!([binary, "shell"]))?
     );
     let core_text = if let Some((head, rest)) = original.split_once(BEGIN) {
         let (_, tail) = rest
@@ -158,7 +168,7 @@ pub fn plan_install(o: &Options) -> Result<Plan> {
     add_json(
         &mut plan,
         manifest,
-        &json!({"version":3,"core_config":core,"shell_block":block,"hooks":hooks.values().collect::<Vec<_>>(),"launcher":launcher,"binary":binary}),
+        &json!({"version":4,"core_config":core,"shell_block":block,"hooks":hooks.values().collect::<Vec<_>>(),"binary":binary}),
     )?;
     Ok(plan)
 }
@@ -189,9 +199,9 @@ pub fn apply_plan(plan: &Plan, state: &Path, dry_run: bool) -> Result<()> {
     fs::create_dir_all(&backup)?;
     fs::set_permissions(&backup, fs::Permissions::from_mode(0o700))?;
     // Stage every write and back up every original before publishing any change.
-    // Dependencies and manifest precede hooks/core config, so even a
-    // power loss leaves references pointing at existing executables and cleanup
-    // information available. Ordinary commit failures roll back completed writes.
+    // The manifest precedes hooks/core config, so even a power loss leaves
+    // cleanup information available. Ordinary commit failures roll back
+    // completed writes.
     let manifest_path = state.join("install.json");
     let manifest: Option<Value> = plan
         .get(&manifest_path)
@@ -200,16 +210,12 @@ pub fn apply_plan(plan: &Plan, state: &Path, dry_run: bool) -> Result<()> {
     let mut ordered = changed;
     if let Some(m) = &manifest {
         ordered.sort_by_key(|(p, _)| {
-            if p.to_str() == m["binary"].as_str() {
+            if *p == &manifest_path {
                 0
-            } else if p.to_str() == m["launcher"].as_str() {
-                1
-            } else if *p == &manifest_path {
-                2
             } else if p.to_str() == m["core_config"].as_str() {
-                4
+                2
             } else {
-                3
+                1
             }
         });
     }
@@ -276,7 +282,7 @@ pub fn apply_plan(plan: &Plan, state: &Path, dry_run: bool) -> Result<()> {
     println!("backups: {}", backup.display());
     Ok(())
 }
-pub fn plan_uninstall(manifest: &Path) -> Result<(Plan, Vec<PathBuf>)> {
+pub fn plan_uninstall(manifest: &Path) -> Result<Plan> {
     let m = read_json(manifest)?;
     let mut plan = Plan::new();
     let core = PathBuf::from(text(&m, "core_config")?);
@@ -316,10 +322,5 @@ pub fn plan_uninstall(manifest: &Path) -> Result<(Plan, Vec<PathBuf>)> {
         }
         add_json(&mut plan, path, &doc)?;
     }
-    let remove = vec![
-        PathBuf::from(text(&m, "launcher")?),
-        PathBuf::from(text(&m, "binary")?),
-        manifest.to_owned(),
-    ];
-    Ok((plan, remove))
+    Ok(plan)
 }
