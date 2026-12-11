@@ -10,7 +10,7 @@ fn options(home: &Path) -> Options {
         home: home.into(),
         config_root: home.join("config"),
         state_root: home.join("state"),
-        source: std::env::current_exe().unwrap(),
+        binary: home.join("bin/hc-resume"),
         agents: vec![Harness::Codex, Harness::Claude],
         agent_env: json!({"CODEX_HOME":home.join("codex"),"CLAUDE_CONFIG_DIR":home.join("claude")}),
     }
@@ -70,7 +70,7 @@ fn install_is_private_idempotent_and_preserves_settings() {
             .len(),
         2
     );
-    let (plan, removed) = install::plan_uninstall(&state.join("install.json")).unwrap();
+    let plan = install::plan_uninstall(&state.join("install.json")).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
     let doc = read_json(&hooks).unwrap();
     assert_eq!(doc["model"], "custom");
@@ -80,7 +80,6 @@ fn install_is_private_idempotent_and_preserves_settings() {
         doc["hooks"]["SessionStart"][0]["hooks"][0]["command"],
         "existing-hook"
     );
-    assert!(!removed.contains(&state));
     assert!(!o.home.join("stale").exists());
     assert_eq!(
         read_json(&o.config_root.join("hc-resume/config.json")).unwrap()["claude_home"],
@@ -118,7 +117,7 @@ fn custom_shell_and_edited_managed_shell_are_protected() {
         .unwrap_err()
         .to_string()
         .contains("custom shell"));
-    assert!(!o.home.join(".local").exists());
+    assert!(!o.state_root.exists());
     fs::write(&core, "").unwrap();
     let plan = install::plan_install(&o).unwrap();
     install::apply_plan(&plan, &o.state_root.join("hc-resume"), false).unwrap();
@@ -143,27 +142,19 @@ fn failed_install_does_not_publish_shell_and_uninstall_can_resume() {
     fs::create_dir_all(core.parent().unwrap()).unwrap();
     fs::write(&core, "notes = false\n").unwrap();
     // Deterministic write failure, including when tests run as root.
-    fs::create_dir_all(o.home.join(".local")).unwrap();
-    fs::write(o.home.join(".local/bin"), "obstruction").unwrap();
+    fs::write(o.home.join("codex"), "obstruction").unwrap();
     let plan = install::plan_install(&o).unwrap();
     assert!(install::apply_plan(&plan, &state, false).is_err());
     assert_eq!(fs::read_to_string(&core).unwrap(), "notes = false\n");
     assert!(!state.join("install.json").exists());
-    fs::remove_file(o.home.join(".local/bin")).unwrap();
+    fs::remove_file(o.home.join("codex")).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
     let manifest = state.join("install.json");
-    let (plan, remove) = install::plan_uninstall(&manifest).unwrap();
+    let plan = install::plan_uninstall(&manifest).unwrap();
     install::apply_plan(&plan, &state, false).unwrap();
-    // Simulate interruption after settings and the launcher have been removed.
-    assert_eq!(remove.last(), Some(&manifest));
-    fs::remove_file(&remove[0]).unwrap();
-    let (retry, remaining) = install::plan_uninstall(&manifest).unwrap();
+    // Interrupted before the manifest was removed: the same uninstall reruns.
+    let retry = install::plan_uninstall(&manifest).unwrap();
     install::apply_plan(&retry, &state, false).unwrap();
-    for path in remaining {
-        if path.exists() {
-            fs::remove_file(path).unwrap();
-        }
-    }
     assert_eq!(fs::read_to_string(&core).unwrap(), "notes = false\n");
 }
 
@@ -211,4 +202,34 @@ fn reinstall_replaces_stale_managed_hook_and_keeps_others() {
     install::apply_plan(&plan, &state, false).unwrap();
     assert_eq!(commands(&path), [json!("other"), generated.clone()]);
     assert_eq!(install::plan_install(&o).unwrap(), plan);
+}
+
+#[test]
+fn install_references_the_hc_resume_that_path_finds() {
+    let temp = tempfile::tempdir().unwrap();
+    let real = temp.path().join("store/hc-resume");
+    let other = temp.path().join("other/hc-resume");
+    for p in [&real, &other] {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let profile = temp.path().join("profile");
+    fs::create_dir(&profile).unwrap();
+    std::os::unix::fs::symlink(&real, profile.join("hc-resume")).unwrap();
+    let search =
+        std::env::join_paths(["relative", "/nonexistent", profile.to_str().unwrap()]).unwrap();
+    // The symlink on PATH is kept, not the target an upgrade may remove.
+    assert_eq!(
+        install::find_on_path(&search, &real).unwrap(),
+        profile.join("hc-resume")
+    );
+    let err = install::find_on_path(&search, &other)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("not this executable"), "{err}");
+    let err = install::find_on_path("/nonexistent".as_ref(), &real)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("not on PATH"), "{err}");
 }

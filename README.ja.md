@@ -20,9 +20,9 @@ macOSでの注意点は[導入手順](docs/installation.md#macos)を参照して
 まだalpha版です。
 
 ```sh
-cargo build --release --locked
-./target/release/hc-resume install --agents codex claude --dry-run
-./target/release/hc-resume install --agents codex claude
+cargo install --path . --locked
+hc-resume install --agents codex claude --dry-run
+hc-resume install --agents codex claude
 ```
 
 続けてシェル設定に1行足します。hcの端末の外では何もしません。
@@ -37,14 +37,14 @@ hcの中ではCodexを共有daemonなしで動かす必要があります。自�
 エイリアスを定義していなければ、この1行が `--no-daemon` を付ける関数を定義します
 （`--no-codex` で無効化）。スクリプトやhcのテンプレートでは自分で `--no-daemon` を指定してください。
 
-バイナリは `~/.local/lib/hc-resume/` にコピーされます。導入後はチェックアウトに
-依存しません。設定ファイルはありません。戻すエージェントは端末の `PATH` から
+バイナリは `PATH` の通った場所に置いてください。フックとcoreのshell設定はそのパスを参照するので、
+同じ場所でバイナリを更新すれば入れ直しは不要です。導入後はチェックアウトに依存しません。設定ファイルはありません。戻すエージェントは端末の `PATH` から
 名前で起動し、起動したときの設定ディレクトリの環境変数を付けます。
 既存の独自shell設定は自動上書きしません。[インストール手順](docs/installation.md)を参照してください。
 
 導入したフックをエージェント側で確認してください。フックの信頼設定は変更しません。
 hcはcoreを必要なときに起動し（SSHでは `hc connect`）、lingerも自分で扱います。
-0.1.0から上げる場合は、先に0.1.0の `hc-resume uninstall` を実行してから入れ直してください。
+0.3.0以前から上げる場合は、先に古い `hc-resume uninstall` を実行してから入れ直してください。
 
 ```sh
 hc run --keep            # シェルで codex や claude を起動
@@ -82,7 +82,8 @@ Rust版は実hcを使ったCodex／Claudeの復元、Ctrl+C、通常終了、Cla
   通知させるアダプタ（subils/Comebackなど）を入れると、hcとhc-resumeが同じ会話を二重にresumeします。
 
 削除は、先にシェル設定から `hc-resume init` の行を外してから、`hc-resume uninstall --dry-run` で確認し、
-`hc-resume uninstall` で実行します。管理対象の設定・バイナリを削除し、記録とバックアップは残します。
+`hc-resume uninstall` で実行します。管理対象の設定を削除し、記録とバックアップは残します。
+バイナリは入れた方法で削除してください。coreが参照している間に消すと、hcの端末が起動できなくなります。
 
 詳細は[英語README](README.md)、[テスト手順](docs/testing.md)を参照してください。
 ライセンスはMITです。

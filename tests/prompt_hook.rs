@@ -99,15 +99,10 @@ impl Pty {
             base.join("bin").display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        cmd.envs([
-            ("HC_TERMINAL_ID", "t1"),
-            ("HC_RESUME_LAUNCHER", BIN),
-            ("TERM", "dumb"),
-            ("PATH", &path),
-        ])
-        .env("HC_RESUME_STATE", base.join("records"))
-        .env("HC_RESUME_CORE", "c1")
-        .env("HOME", base);
+        cmd.envs([("HC_TERMINAL_ID", "t1"), ("TERM", "dumb"), ("PATH", &path)])
+            .env("HC_RESUME_STATE", base.join("records"))
+            .env("HC_RESUME_CORE", "c1")
+            .env("HOME", base);
         unsafe {
             cmd.pre_exec(|| {
                 if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
