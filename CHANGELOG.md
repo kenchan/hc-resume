@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.4.0](https://github.com/kenchan/hc-resume/compare/v0.3.0...v0.4.0) - 2026-12-11
+
+- Reference hc-resume from PATH instead of copying it by @kenchan in https://github.com/kenchan/hc-resume/pull/18
+
 ## [v0.3.0](https://github.com/kenchan/hc-resume/compare/v0.2.1...v0.3.0) - 2026-12-08
 
 - Pin the Rust toolchain and test against hc 0.1.23 by @kenchan in https://github.com/kenchan/hc-resume/pull/16
